@@ -1,4 +1,4 @@
-# GenerateExpander — run-time fan-out over data-source items
+# GenerateExpander — run-time fan-out over a step output's items
 
 ## What it is
 
@@ -10,11 +10,15 @@ wiring-checked, and the item binding template was checked against the item
 contract. Expansion therefore instantiates a proven graph; it never compiles or
 validates workflow structure mid-run.
 
-## The data-source contract
+## The items contract
 
-When the generate node becomes ready, the expander invokes the node's declared
-data-source command (an opaque user command, run host-side via infra's
-CommandRunner with the node's resolved args) and reads stdout as:
+A generate reads its items from one upstream step's output field, named by
+`generate.source: ${steps.<id>.<field>}` and carried in the IR as a data edge
+into the generate node's reserved port `@source`. The step is an ordinary box
+step — pinned image, the gate as its only remote, its role identity, hooks and
+the output contract — and the field is declared `type: object` in its
+template's output. When the generate node becomes ready the expander takes
+that field's value from the step's settled payload and reads it as:
 
 ```json
 {"items": [{"id": "I-1", "deps": ["I-0"], ...}]}
@@ -26,17 +30,19 @@ canonical `steps["…"]` CEL keys, so the namespacing characters, quotes, and
 control bytes are contract violations) and `deps` (list of ids) are the
 guaranteed fields; any other fields pass through for `${item.field}` binding. The engine
 never learns what an item *is* — in the reference config it happens to be a
-work-item ID, but that fact lives entirely in the user's command and params.
+work-item ID, but that fact lives entirely in the source step's hooks and params.
 
-Contract enforcement, in order: command failure, unparseable JSON, a missing
-`items` key, a duplicate, empty, or out-of-grammar `id`, an `${item.field}` the
-binding template references that some item lacks, a dependency cycle within
-the set, or an expansion over the node ceiling (items x per-instance nodes
-bounded by the same 10000-node limit the desugarer's loop unrolling obeys;
-the data source's stdout is itself read bounded) — each
-fails the generate node with a structured data-source contract error naming
-the offending item. Nothing has been launched; standard failure propagation
-handles the node's dependents.
+If the source step did not settle `ok` the generate never expands: it settles
+`skipped-dependency` naming the step, as any consumer of a missing value does.
+Contract enforcement on the value, in order: a value that is not the items
+document, a missing `items` key, a duplicate, empty, or out-of-grammar `id`,
+an `${item.field}` the binding template references that some item lacks, a
+dependency cycle within the set, or an expansion over the node ceiling (items x
+per-instance nodes bounded by the same 10000-node limit the desugarer's loop
+unrolling obeys; the value itself crossed the frame channel and was read under
+the 64 MiB record bound) — each fails the generate node with a structured
+source contract error naming the offending item. Nothing has been launched;
+standard failure propagation handles the node's dependents.
 
 ## Instantiation and splice
 
@@ -48,11 +54,13 @@ For each item, in stable input order:
    collision-free, and legible in journal and report.
 2. Bind the instance's params from the node's `with:` template — `${item.*}`
    entries become literals from this item's fields; `${params.*}` entries copy
-   the enclosing workflow's resolved params.
+   the enclosing workflow's resolved params; `${steps.*}` entries, data edges
+   into the generate node like the source, copy the upstream step's settled
+   output field.
 3. Derive **inter-instance ordering edges** from `deps`: for each dep naming
    another item in the set, an ordering edge from every sink node of the dep's
    instance to every source node of this instance. Deps naming ids outside the
-   set are ignored — the source may describe a wider world than this run.
+   set are ignored — the source step may describe a wider world than this run.
 
 The splice hands the scheduler the new nodes and edges in one atomic update:
 in-degrees seeded, instance sources with no deps immediately ready. Any
@@ -75,7 +83,7 @@ an ordinary set of failure records, not a special run state.
 
 The edge-case policies are reserved for a policy pass: a flag choosing whether
 an empty set is a no-op or an error, a richer validation-error contract for
-malformed sources, and a cascade policy (skip dependents only vs. abort the
+malformed items, and a cascade policy (skip dependents only vs. abort the
 whole fan-out). The first-pass behaviors above are the defaults that pass will
 make configurable; the seam is the expander's policy struct, not the splice
 mechanics.

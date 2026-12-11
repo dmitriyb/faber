@@ -168,25 +168,25 @@ func TestWiringToolSubset(t *testing.T) {
 
 // Verifies 72d49cc06ac6: the generate boundary — the target workflow's params
 // are checked against the generate's binding template, and item fields carry
-// the data-source contract types (id string, deps structured).
+// the item contract types (id string, deps structured).
 func TestWiringGenerateBoundary(t *testing.T) {
 	t.Run("missing required target param", func(t *testing.T) {
 		cfg := loadRef(t)
-		delete(cfg.Workflows["epic"].Steps[0].Generate.With, "item")
+		delete(cfg.Workflows["epic"].Steps[1].Generate.With, "item")
 		err := checkRef(t, cfg, "epic")
 		wantErrContaining(t, err, `epic/tasks.with.item: required input slot "item" is unbound`)
 	})
 
 	t.Run("item.deps into an incompatible slot", func(t *testing.T) {
 		cfg := loadRef(t)
-		cfg.Workflows["epic"].Steps[0].Generate.With["item"] = "${item.deps}"
+		cfg.Workflows["epic"].Steps[1].Generate.With["item"] = "${item.deps}"
 		err := checkRef(t, cfg, "epic")
 		wantErrContaining(t, err, "epic/tasks.with.item: type mismatch: item.deps is object, slot wants string")
 	})
 
 	t.Run("pass-through item fields are untyped", func(t *testing.T) {
 		cfg := loadRef(t)
-		cfg.Workflows["epic"].Steps[0].Generate.With["item"] = "${item.label}"
+		cfg.Workflows["epic"].Steps[1].Generate.With["item"] = "${item.label}"
 		if err := checkRef(t, cfg, "epic"); err != nil {
 			t.Fatalf("undeclared item fields pass through as any: %v", err)
 		}
@@ -194,7 +194,7 @@ func TestWiringGenerateBoundary(t *testing.T) {
 
 	t.Run("unknown target param in the binding template", func(t *testing.T) {
 		cfg := loadRef(t)
-		cfg.Workflows["epic"].Steps[0].Generate.With["surplus"] = "${item.id}"
+		cfg.Workflows["epic"].Steps[1].Generate.With["surplus"] = "${item.id}"
 		err := checkRef(t, cfg, "epic")
 		wantErrContaining(t, err, `epic/tasks.with.surplus: binds undeclared input slot "surplus"`)
 	})
@@ -435,7 +435,7 @@ func TestDesugarBakesScopeDefaults(t *testing.T) {
 	}
 	// An explicit binding wins over the default.
 	epic := cfg.Workflows["epic"]
-	epic.Steps[0].Generate.With["tuned"] = "explicit"
+	epic.Steps[1].Generate.With["tuned"] = "explicit"
 	cfg.Workflows["epic"] = epic
 	ir, err = Desugar(cfg, "epic")
 	if err != nil {

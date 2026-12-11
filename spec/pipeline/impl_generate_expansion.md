@@ -6,7 +6,6 @@ Covers GenerateExpander.
 
 ```go
 type GenerateExpander struct {
-    runner  infra.CommandRunner            // opaque user command, host-side
     irs     map[string]*config.IR          // target workflows, pre-validated
     policy  GeneratePolicy                 // deferred seam; zero value = first pass
 }
@@ -25,20 +24,19 @@ type Splice struct {
 
 `item` unmarshals via a custom `UnmarshalJSON`: decode into `map[string]any`,
 lift `id`/`deps` with type checks, keep the rest in `Fields`. Extra fields are
-data, not schema — the WiringChecker typed `${item.x}` bindings as declared by
-the source or `any`.
+data, not schema — the WiringChecker typed `${item.x}` bindings as `any`.
 
 ## Expand
 
 ```go
 func (e *GenerateExpander) Expand(ctx context.Context, n *config.Node,
-        params map[string]any) (*Splice, error) {
+        params map[string]any, source any) (*Splice, error) {
 
-    out, err := e.runner.Run(ctx, n.Gen.Source.Command, resolveArgs(n.Gen.Source.Args, params)...)
-    if err != nil { return nil, contractErr(n, "data-source command failed", err) }
+    raw, err := json.Marshal(source) // the @source edge's settled payload field
+    if err != nil { return nil, contractErr(n, "unreadable source output", err) }
 
-    items, err := parseItems(out.Stdout) // strict: {"items":[...]} shape
-    if err != nil { return nil, contractErr(n, "malformed data-source output", err) }
+    items, err := parseItems(raw) // strict: {"items":[...]} shape
+    if err != nil { return nil, contractErr(n, "malformed source output", err) }
     if err := validateItems(items, n.Gen.With); err != nil {
         return nil, contractErr(n, "item contract violation", err)
     }
@@ -92,6 +90,13 @@ Instantiation is mechanical: prefix IDs, re-point edges, bake this item's
 param values into the binding descriptors. Nothing is re-validated — the
 source IR was proven at validate time, prefixing cannot create a cycle, and
 the inter-instance edges were just proven acyclic over the item set.
+
+The scheduler gathers `source` and `params` before calling `Expand`, from the
+generate node's inbound data edges, as it does for a sub-workflow entry: the
+`@source` edge yields `source`; every other edge (a `${steps.*}` value of the
+generate's `with:`) yields the named instance param, bound into every
+instance beside the `${params.*}` and `${item.*}` entries. A source that did
+not settle `ok` settles the generate `skipped-dependency` before `Expand` runs.
 
 ## Splice hand-off
 

@@ -4,7 +4,7 @@
 
 The only place `os/exec` appears in faber. Every external tool the engine
 actuates — `docker`, `git`, `nix`, and opaque user commands (the credential
-resolver, data-source commands, `on_failure` hooks) — is reached through one of
+resolver, `on_failure` hooks) — is reached through one of
 four small Go interfaces: `DockerClient`, `GitClient`, `NixClient`, and
 `CommandRunner`. The value of the engine is the DAG/validation/threading logic,
 not the subprocess calls; keeping the subprocess calls behind these seams is
@@ -37,11 +37,10 @@ Rules that hold across all four:
 
 ## CommandRunner is the opaque-command seam
 
-Resolver invocations (`get_token(service)`), generate data-source commands, and
-host-side cleanup hooks all flow through `CommandRunner`. It is deliberately
-dumber than the other three: it returns raw stdout bytes and lets the caller
-type them (the security module wraps resolver output as an opaque secret; the
-pipeline module parses the `{"items": [...]}` contract). Because resolver
+Resolver invocations (`get_token(service)`) and host-side cleanup hooks flow
+through `CommandRunner`. It is deliberately dumber than the other three: it
+returns raw stdout bytes and lets the caller type them (the security module
+wraps resolver output as an opaque secret). Because resolver
 output may be a credential, `CommandRunner` never includes stdout in an error
 or a log line — only stderr and the exit code.
 

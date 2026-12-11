@@ -13,7 +13,6 @@ import (
 
 	"github.com/dmitriyb/faber/config"
 	"github.com/dmitriyb/faber/failure"
-	"github.com/dmitriyb/faber/infra"
 )
 
 // testBase is the fixed timestamp all canned records derive from, keeping
@@ -68,13 +67,15 @@ type fakeBoxes struct {
 	deflt   func(box BoxAttempt) failure.Result
 	starts  []string
 	calls   map[string]int
-	spans   map[string][2]time.Time // real wall-clock span per node (concurrency checks)
+	inputs  map[string]map[string]any // last attempt's resolved inputs per node
+	spans   map[string][2]time.Time   // real wall-clock span per node (concurrency checks)
 }
 
 func newFakeBoxes() *fakeBoxes {
 	return &fakeBoxes{
 		scripts: map[string]*scripted{},
 		calls:   map[string]int{},
+		inputs:  map[string]map[string]any{},
 		spans:   map[string][2]time.Time{},
 	}
 }
@@ -113,6 +114,7 @@ func (f *fakeBoxes) script(node string, results ...failure.Result) *scripted {
 func (f *fakeBoxes) RunAttempt(ctx context.Context, box BoxAttempt) (BoxResult, error) {
 	f.mu.Lock()
 	f.calls[box.NodeID]++
+	f.inputs[box.NodeID] = box.Inputs
 	attempt := f.calls[box.NodeID]
 	f.starts = append(f.starts, box.NodeID)
 	started := time.Now()
@@ -170,26 +172,14 @@ func (fakeTags) Tag(t *config.ResolvedTemplate) (string, error) {
 	return "img/" + t.Name + ":test", nil
 }
 
-// fakeSource is a scripted infra.CommandRunner for generate data sources.
-type fakeSource struct {
-	mu     sync.Mutex
-	stdout []byte
-	err    error
-	calls  []infra.CmdSpec
+// sourcePayload is a source step's ok result whose items field carries doc,
+// the value a generate's @source edge reads.
+func sourcePayload(doc []byte) failure.Result {
+	return okPayload(map[string]any{"items": json.RawMessage(doc)})
 }
 
-func (f *fakeSource) Run(ctx context.Context, spec infra.CmdSpec) (infra.CmdResult, error) {
-	f.mu.Lock()
-	f.calls = append(f.calls, spec)
-	f.mu.Unlock()
-	if f.err != nil {
-		return infra.CmdResult{ExitCode: 1}, f.err
-	}
-	return infra.CmdResult{Stdout: f.stdout}, nil
-}
-
-// itemsJSON renders a data-source document (an empty call renders an empty
-// list, not null).
+// itemsJSON renders an items document (an empty call renders an empty list,
+// not null).
 func itemsJSON(items ...map[string]any) []byte {
 	if items == nil {
 		items = []map[string]any{}

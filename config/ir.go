@@ -41,19 +41,6 @@ type IR struct {
 	// so the executor needs no Config; absent when none are declared, which
 	// keeps the emitted IR byte-identical to before the field existed.
 	Lanes map[string]int `json:"lanes,omitempty"`
-	// Loops lists every loop of this graph that declares an expect command:
-	// its prefix id, its cap, and the opaque command. Absent when none does.
-	Loops []LoopSpec `json:"loops,omitempty"`
-}
-
-// LoopSpec is one loop's expectation: run Command (args resolved from the
-// loop's scope at run time, like a generate source) at the loop's entry and
-// at every iteration boundary; {"count": N} with N > Max pauses the run.
-type LoopSpec struct {
-	ID      string   `json:"id"` // the loop's prefix id, e.g. epic/cycles
-	Max     int      `json:"max"`
-	Command string   `json:"command"`
-	Args    []string `json:"args,omitempty"`
 }
 
 // IterationOf recognizes the desugarer's iteration segment "<loop>@<i>" of
@@ -122,6 +109,9 @@ type Node struct {
 	Retry     int                    `json:"retry,omitempty"`
 	OnFailure string                 `json:"on_failure,omitempty"`
 	Tools     []string               `json:"tools,omitempty"` // declared tool needs (subset-checked)
+	// Rerun marks the step a generate reads its items from: resume never
+	// adopts its journaled result, so a resumed fan-out sees today's items.
+	Rerun bool `json:"rerun,omitempty"`
 }
 
 // Edge is a graph edge. A data edge carries a typed value between ports and is
@@ -163,12 +153,16 @@ const (
 	BindItem    = "item"
 )
 
-// GenSpec is a generate node's payload: the data-source command, the target
-// workflow kept by name (expansion is run time), and the item binding template.
+// GenSourcePort is the generate node's port for its items edge. Slot names
+// start with a letter, so it never collides with a target workflow param.
+const GenSourcePort = "@source"
+
+// GenSpec is a generate node's payload: the source reference as written
+// ("<step>.<field>", for display — the @source edge is what runs), the
+// target workflow kept by name (expansion is run time), and the item
+// binding template.
 type GenSpec struct {
 	Source   string                 `json:"source"`
-	Command  string                 `json:"command"`
-	Args     []string               `json:"args,omitempty"`
 	Workflow string                 `json:"workflow"`
 	Bindings map[string]BindingDesc `json:"bindings"`
 	// MaxParallel bounds concurrently running instances of this generate

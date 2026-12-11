@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,10 +12,9 @@ import (
 
 	"github.com/dmitriyb/faber/config"
 	"github.com/dmitriyb/faber/failure"
-	"github.com/dmitriyb/faber/infra"
 )
 
-// item is one data-source item: id and deps are the guaranteed contract
+// item is one generate item: id and deps are the guaranteed contract
 // fields; every decoded field (including id and deps) stays bindable through
 // ${item.*}. The engine never learns what an item is.
 type item struct {
@@ -35,16 +33,15 @@ type instance struct {
 	deps   []string
 }
 
-// expander is the GenerateExpander: it runs the node's opaque data-source
-// command host-side, enforces the items contract, and instantiates the
+// expander is the GenerateExpander: it reads the items document the source
+// step output, enforces the items contract, and instantiates the
 // pre-validated target workflow once per item. It owns no scheduling; the
 // scheduler applies the returned instances atomically on its loop goroutine.
 type expander struct {
-	runner infra.CommandRunner
-	irs    map[string]*config.IR // generate targets by name, proven at validate
+	irs map[string]*config.IR // generate targets by name, proven at validate
 }
 
-// contractError is a data-source contract violation: it fails the generate
+// contractError is a source contract violation: it fails the generate
 // node with the failure module's source-contract reason, naming the
 // violation. Nothing has been launched when it is raised.
 type contractError struct {
@@ -62,37 +59,13 @@ func (e *contractError) Error() string {
 
 func (e *contractError) Unwrap() error { return e.err }
 
-// expectCount runs a loop's expect command and reads {"count": N}. Failures
-// are contract errors naming the loop, exactly like a generate source.
-func (x *expander) expectCount(ctx context.Context, spec config.LoopSpec, env *scopeEnv) (int, error) {
-	if x.runner == nil {
-		return 0, &contractError{node: spec.ID, msg: "no data-source command runner is wired"}
-	}
-	args, err := resolveArgs(spec.Args, env)
-	if err != nil {
-		return 0, &contractError{node: spec.ID, msg: "resolve expect args", err: err}
-	}
-	out, err := x.runner.Run(ctx, infra.CmdSpec{Path: spec.Command, Args: args})
-	if err != nil {
-		return 0, &contractError{node: spec.ID, msg: "expect command failed", err: err}
-	}
-	var doc struct {
-		Count *int `json:"count"`
-	}
-	if err := json.Unmarshal(out.Stdout, &doc); err != nil {
-		return 0, &contractError{node: spec.ID, msg: "malformed expect output (want {\"count\": N})", err: err}
-	}
-	if doc.Count == nil || *doc.Count < 0 {
-		return 0, &contractError{node: spec.ID, msg: "malformed expect output: count must be a non-negative integer"}
-	}
-	return *doc.Count, nil
-}
-
-// expand runs the generate node's data-source command and instantiates the
-// target workflow per item, in stable input order. An empty item set returns
-// zero instances (the node settles ok as a no-op); every contract violation
-// returns a *contractError before any instance exists.
-func (x *expander) expand(ctx context.Context, n *config.Node, env *scopeEnv) ([]instance, error) {
+// expand reads the items document source (the @source edge's settled
+// payload field) and instantiates the target workflow per item, in stable
+// input order; edgeParams (the generate's other inbound data edges) bind into
+// every instance. An empty item set returns zero instances (the node settles
+// ok as a no-op); every contract violation returns a *contractError before
+// any instance exists.
+func (x *expander) expand(n *config.Node, env *scopeEnv, source any, edgeParams map[string]any) ([]instance, error) {
 	gen := n.Gen
 	if gen == nil {
 		return nil, &contractError{node: n.ID, msg: "node carries no generate spec"}
@@ -101,20 +74,13 @@ func (x *expander) expand(ctx context.Context, n *config.Node, env *scopeEnv) ([
 	if !ok {
 		return nil, &contractError{node: n.ID, msg: fmt.Sprintf("target workflow %q is not available to the executor", gen.Workflow)}
 	}
-	if x.runner == nil {
-		return nil, &contractError{node: n.ID, msg: "no data-source command runner is wired"}
-	}
-	args, err := resolveArgs(gen.Args, env)
+	raw, err := json.Marshal(source)
 	if err != nil {
-		return nil, &contractError{node: n.ID, msg: "resolve data-source args", err: err}
+		return nil, &contractError{node: n.ID, msg: "unreadable source output", err: err}
 	}
-	out, err := x.runner.Run(ctx, infra.CmdSpec{Path: gen.Command, Args: args})
+	items, err := parseItems(raw)
 	if err != nil {
-		return nil, &contractError{node: n.ID, msg: "data-source command failed", err: err}
-	}
-	items, err := parseItems(out.Stdout)
-	if err != nil {
-		return nil, &contractError{node: n.ID, msg: "malformed data-source output", err: err}
+		return nil, &contractError{node: n.ID, msg: "malformed source output", err: err}
 	}
 	if err := validateItems(items, gen.Bindings); err != nil {
 		return nil, &contractError{node: n.ID, msg: "item contract violation", err: err}
@@ -122,8 +88,8 @@ func (x *expander) expand(ctx context.Context, n *config.Node, env *scopeEnv) ([
 	if len(items) == 0 {
 		return nil, nil // no-op: the node settles ok with zero instances
 	}
-	// The expansion ceiling mirrors desugar's maxUnrolledNodes: a data source
-	// is opaque user output, and an absurd item count must be a contract
+	// The expansion ceiling mirrors desugar's maxUnrolledNodes: the items
+	// are opaque user output, and an absurd item count must be a contract
 	// error, not an unbounded graph splice.
 	if total := len(items) * countIRNodes(target); total > maxExpandedNodes {
 		return nil, &contractError{node: n.ID, msg: fmt.Sprintf(
@@ -140,6 +106,9 @@ func (x *expander) expand(ctx context.Context, n *config.Node, env *scopeEnv) ([
 		params, err := bindInstanceParams(gen.Bindings, it, env)
 		if err != nil {
 			return nil, &contractError{node: n.ID, msg: fmt.Sprintf("bind item %q", it.ID), err: err}
+		}
+		for name, v := range edgeParams {
+			params[name] = v
 		}
 		prefix := fmt.Sprintf("%s[%s]", n.ID, it.ID)
 		clone, err := cloneRenamedIR(target, prefix)
@@ -165,42 +134,12 @@ func (x *expander) expand(ctx context.Context, n *config.Node, env *scopeEnv) ([
 	return instances, nil
 }
 
-// resolveArgs resolves the data-source argv: each arg is either a literal
-// string or exactly one ${params.*} reference resolved from the enclosing
-// scope.
-func resolveArgs(args []string, env *scopeEnv) ([]string, error) {
-	out := make([]string, 0, len(args))
-	for _, a := range args {
-		b, err := config.ParseBinding(a)
-		if err != nil {
-			return nil, err
-		}
-		if !b.IsRef {
-			out = append(out, a)
-			continue
-		}
-		if b.Ref.Root != config.RootParams {
-			return nil, fmt.Errorf("arg %q: only ${params.*} references are legal in data-source args", a)
-		}
-		v, ok := env.params[b.Ref.Name]
-		if !ok {
-			return nil, fmt.Errorf("arg %q: param %q is not bound", a, b.Ref.Name)
-		}
-		s, err := scalarString(v)
-		if err != nil {
-			return nil, fmt.Errorf("arg %q: %w", a, err)
-		}
-		out = append(out, s)
-	}
-	return out, nil
-}
-
-// parseItems decodes the strict {"items": [...]} data-source shape. Unknown
+// parseItems decodes the strict {"items": [...]} shape. Unknown
 // top-level keys, a missing items key, or non-object items are malformed
 // output. id must be a string; deps, when present, a list of strings; every
 // other field passes through untyped.
-func parseItems(stdout []byte) ([]item, error) {
-	dec := json.NewDecoder(bytes.NewReader(stdout))
+func parseItems(doc []byte) ([]item, error) {
+	dec := json.NewDecoder(bytes.NewReader(doc))
 	dec.DisallowUnknownFields()
 	var envelope struct {
 		Items *[]map[string]any `json:"items"`

@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// maxUserCmdStdout bounds a user command's captured stdout. Data-source item
-// documents and credential tokens are orders of magnitude smaller; a command
-// streaming without bound must fail loudly instead of buffering host memory.
+// maxUserCmdStdout bounds a user command's captured stdout. Credential tokens
+// are orders of magnitude smaller; a command streaming without bound must fail
+// loudly instead of buffering host memory.
 const maxUserCmdStdout = 64 << 20
 
 // errStdoutTooLarge aborts the command when the cap is hit. Deliberately

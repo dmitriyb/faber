@@ -111,7 +111,7 @@ func (b *checkRemoteBinding) ensure(ctx context.Context, step StepSpec) error {
 		return errors.New("check remote: the step names no image to seed the remote from")
 	}
 	// The bundle goes through a file, not the command runner's stdout: that
-	// stdout is bounded for data-source commands, and a repository's history
+	// stdout is bounded for small command output, and a repository's history
 	// is not.
 	bundleFile, err := os.CreateTemp("", "faber-check-bundle-*")
 	if err != nil {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/dmitriyb/faber/config"
@@ -57,21 +56,10 @@ type evExpanded struct {
 
 type evWake struct{ id string }
 
-// evExpected is the result of a loop's expect command, run for the node
-// whose dispatch entered a new iteration.
-type evExpected struct {
-	id    string // the node whose dispatch triggered the check
-	loop  string
-	iter  int
-	count int
-	err   error
-}
-
 func (evSettled) isEvent()  {}
 func (evDeferred) isEvent() {}
 func (evExpanded) isEvent() {}
 func (evWake) isEvent()     {}
-func (evExpected) isEvent() {}
 
 // admissionMeter is the slice of the metering admitter the scheduler calls.
 // *metering.Admitter satisfies it; tests fake it to force adverse
@@ -104,14 +92,6 @@ type scheduler struct {
 	// in the same id order as the global slot, and released with it.
 	genPools map[string]*pool
 	lanes    map[string]*pool
-	// loops holds every loop expectation by prefix id; checked records the
-	// highest iteration each loop's command ran for; expected the last
-	// count it reported. pauseDetail is the cap stop's message when the
-	// scheduler, not the operator's marker, paused the run.
-	loops       map[string]config.LoopSpec
-	checked     map[string]int
-	expected    map[string]int
-	pauseDetail string
 
 	events      chan event
 	done        chan struct{}
@@ -392,7 +372,7 @@ func (s *scheduler) drain(ctx context.Context) {
 			if n == nil || n.life != nsQueued {
 				continue
 			}
-			s.dispatch(ctx, n)
+			s.dispatch(n)
 			progressed = true
 		}
 		if !progressed {
@@ -404,7 +384,7 @@ func (s *scheduler) drain(ctx context.Context) {
 // dispatch runs one ready node's cheap gates in the fixed order: condition,
 // then per-kind handling (journal lookup and admission happen on the agent
 // path). Everything here is host-side and instantaneous; no slot is held.
-func (s *scheduler) dispatch(ctx context.Context, n *execNode) {
+func (s *scheduler) dispatch(n *execNode) {
 	id := n.n.ID
 	s.log.Debug("step ready", "step", id, "kind", n.n.Kind)
 	if n.n.When != nil {
@@ -418,20 +398,13 @@ func (s *scheduler) dispatch(ctx context.Context, n *execNode) {
 			return
 		}
 	}
-	// The expect gate sits after the condition: an iteration the loop no
-	// longer needs is skipped without running the command, so a converged
-	// loop costs no extra calls.
-	if loop, iter, ok := s.unexpectedIteration(id); ok {
-		s.startExpect(ctx, n, loop, iter)
-		return
-	}
 	switch n.n.Kind {
 	case config.KindSelector:
 		s.resolveSelector(n)
 	case config.KindSubWorkflow:
 		s.settleSubEntry(n)
 	case config.KindGenerate:
-		s.startExpansion(ctx, n)
+		s.startExpansion(n)
 	case config.KindAgent:
 		s.dispatchAgent(n)
 	default:
@@ -472,7 +445,7 @@ func (s *scheduler) dispatchAgent(n *execNode) {
 		return
 	}
 	n.hash = hash
-	if s.seed != nil {
+	if s.seed != nil && !n.n.Rerun {
 		prior, hit, err := s.seed.Lookup(n.n.ID, inputs, n.n.Template.Name, n.image)
 		if err != nil {
 			s.settleFailed(n, failure.ReasonLaunch, err.Error())
@@ -591,49 +564,39 @@ func (s *scheduler) resolveSelector(n *execNode) {
 	s.settleSkip(n, StateSkippedCondition, "")
 }
 
-// unexpectedIteration finds the outermost loop with an expect command whose
-// iteration this node enters for the first time — the boundary the command
-// must run at before the node dispatches.
-func (s *scheduler) unexpectedIteration(id string) (loop string, iter int, ok bool) {
-	if len(s.loops) == 0 {
-		return "", 0, false
-	}
-	segs := strings.Split(id, "/")
-	for k, seg := range segs {
-		name, i, isIter := config.IterationOf(seg)
-		if !isIter {
-			continue
-		}
-		loop = strings.Join(append(append([]string{}, segs[:k]...), name), "/")
-		if _, declared := s.loops[loop]; declared && i > s.checked[loop] {
-			return loop, i, true
-		}
-	}
-	return "", 0, false
-}
-
-// startExpect runs the loop's expect command in a worker (host-side, no
-// slot) and folds the count on the loop goroutine; the node stays queued
-// (nsRunning here only means "a worker is out for it") until the verdict.
-func (s *scheduler) startExpect(ctx context.Context, n *execNode, loop string, iter int) {
-	n.life = nsRunning
-	s.outstanding++
-	spec := s.loops[loop]
-	env := n.env
-	go func() {
-		count, err := s.expand.expectCount(ctx, spec, env)
-		s.send(evExpected{id: n.n.ID, loop: loop, iter: iter, count: count, err: err})
-	}()
-}
-
-// startExpansion runs the generate node's data source in a worker (host-side
+// startExpansion reads the generate node's inbound data edges as
+// settleSubEntry does — the @source edge carries the items document, every
+// other edge binds an instance param — then expands in a worker (host-side
 // work, no slot) and applies the splice on the loop goroutine.
-func (s *scheduler) startExpansion(ctx context.Context, n *execNode) {
+func (s *scheduler) startExpansion(n *execNode) {
+	var source any
+	params := map[string]any{}
+	for _, e := range s.g.dataIn[n.n.ID] {
+		src := s.g.nodes[e.From]
+		if src == nil || !src.terminal() {
+			s.settleFailed(n, reasonExpansion, fmt.Sprintf("input %q: source %s has not settled", e.ToPort, e.From))
+			return
+		}
+		if src.status != StateOK {
+			s.settleSkip(n, StateSkippedDependency, e.From)
+			return
+		}
+		v, ok := src.payload[e.FromPort]
+		if !ok {
+			s.settleFailed(n, reasonExpansion, fmt.Sprintf("input %q: source %s settled without field %q", e.ToPort, e.From, e.FromPort))
+			return
+		}
+		if e.ToPort == config.GenSourcePort {
+			source = v
+		} else {
+			params[e.ToPort] = v
+		}
+	}
 	n.life = nsRunning
 	s.outstanding++
 	node, env := n.n, n.env
 	go func() {
-		insts, err := s.expand.expand(ctx, node, env)
+		insts, err := s.expand.expand(node, env, source, params)
 		s.send(evExpanded{id: node.ID, insts: insts, err: err})
 	}()
 }
@@ -966,48 +929,7 @@ func (s *scheduler) step(ev event) {
 	case evExpanded:
 		s.outstanding--
 		s.applyExpansion(ev)
-	case evExpected:
-		s.outstanding--
-		s.applyExpected(ev)
 	}
-}
-
-// applyExpected folds a loop's expected count: a command failure fails the
-// triggering node with the source-contract reason (dependents cascade like
-// any failure); a count over the cap pauses the run at this boundary with
-// the message resume needs; otherwise the node goes back to the ready queue
-// and the boundary is recorded so the command does not run again for it.
-func (s *scheduler) applyExpected(ev evExpected) {
-	n := s.g.nodes[ev.id]
-	if n == nil || n.terminal() {
-		return
-	}
-	if ev.iter > s.checked[ev.loop] {
-		s.checked[ev.loop] = ev.iter
-	}
-	if ev.err != nil {
-		s.log.Warn("loop expect command failed", "loop", ev.loop, "err", ev.err)
-		res := sourceContractResult(ev.err)
-		now := s.clock.Now()
-		res.Timing = failure.Timing{Started: now, Finished: now}
-		s.settleResult(n, res, false, nil)
-		return
-	}
-	spec := s.loops[ev.loop]
-	s.expected[ev.loop] = ev.count
-	s.emit(Event{Kind: EventLoopExpected, Step: ev.loop, Expected: ev.count, Cap: spec.Max})
-	n.life = nsPending
-	if ev.count > spec.Max {
-		if !s.paused {
-			s.paused = true
-			s.pauseDetail = fmt.Sprintf("%s: expected %d, cap %d; raise the cap and resume", ev.loop, ev.count, spec.Max)
-			s.log.Debug("loop expectation exceeds the cap; pausing", "loop", ev.loop, "expected", ev.count, "cap", spec.Max)
-			s.emit(Event{Kind: EventPauseRequested, Detail: s.pauseDetail})
-		}
-		// The node stays undispatched: a resumed run re-enters exactly here.
-		return
-	}
-	s.push(n.n.ID)
 }
 
 // applyExpansion splices the generate node's instances into the running DAG
@@ -1051,12 +973,6 @@ func (s *scheduler) applyExpansion(ev evExpanded) {
 	}
 	if n.n.Gen != nil && n.n.Gen.MaxParallel > 0 {
 		s.genPools[ev.id] = &pool{max: n.n.Gen.MaxParallel}
-	}
-	// An instance's loops carry their expectations under the instance scope.
-	for _, inst := range ev.insts {
-		for id, l := range loopSpecs(inst.ir, ev.id+"["+inst.itemID+"]/") {
-			s.loops[id] = l
-		}
 	}
 	// Inter-instance ordering: every sink of the dep's instance orders every
 	// source of this instance. Deps outside the set were dropped upstream.

@@ -77,17 +77,17 @@ func TestImageRowWhenTheTagCannotBeComputed(t *testing.T) {
 	m := newApp(Options{Store: store, Now: func() time.Time { return fixed }, Images: errProbe{err: fmt.Errorf("%w: hooks.prelude not found", ErrImageInputs)}}, config.UIOptions{ConfigPath: abs})
 	m.refresh(context.Background())
 	frame := m.render(221, 51).plain()
-	if !strings.Contains(frame, "images       not checked  4 of 4, a hook is missing") || strings.Contains(frame, "images       FAIL") {
+	if !strings.Contains(frame, "images       not checked  5 of 5, a hook is missing") || strings.Contains(frame, "images       FAIL") {
 		t.Errorf("a hook problem must read not checked with its reason, not FAIL:\n%s", frame)
 	}
-	if !strings.Contains(frame, "hooks        MISSING      5 slots in 3 templates") || !strings.Contains(frame, "implement/context   ./hooks/gather-context") {
+	if !strings.Contains(frame, "hooks        MISSING      7 slots in 4 templates") || !strings.Contains(frame, "implement/context   ./hooks/gather-context") {
 		t.Errorf("the hooks class must still name the slot:\n%s", frame)
 	}
 
 	m2 := newApp(Options{Store: store, Now: func() time.Time { return fixed }, Images: errProbe{err: fmt.Errorf("templates.implement: infra: no faber-box binary to bake")}}, config.UIOptions{ConfigPath: abs})
 	m2.refresh(context.Background())
 	frame = m2.render(221, 51).plain()
-	if !strings.Contains(frame, "images       FAIL         4 of 4") || !strings.Contains(frame, "implement           infra: no faber-box binary") {
+	if !strings.Contains(frame, "images       FAIL         5 of 5") || !strings.Contains(frame, "implement           infra: no faber-box binary") {
 		t.Errorf("tag failures must be counted as FAIL on the class line:\n%s", frame)
 	}
 	for _, ti := range m2.project.Templates {
@@ -175,7 +175,7 @@ func TestImageRowWhenTheDaemonIsUnreachable(t *testing.T) {
 	m := newApp(Options{Store: store, Now: func() time.Time { return fixed }, Images: daemonProbe{}}, config.UIOptions{ConfigPath: abs})
 	m.refresh(context.Background())
 	frame := m.render(221, 51).plain()
-	if !strings.Contains(frame, "images       not checked  4 of 4, docker unreachable") || !regexp.MustCompile(`implement\s+docker unreachable: connect`).MatchString(frame) {
+	if !strings.Contains(frame, "images       not checked  5 of 5, docker unreachable") || !regexp.MustCompile(`implement\s+docker unreachable: connect`).MatchString(frame) {
 		t.Errorf("an unreachable daemon must read not checked with its reason:\n%s", frame)
 	}
 	if strings.Contains(frame, "images       FAIL") || strings.Contains(frame, "images       MISSING") {

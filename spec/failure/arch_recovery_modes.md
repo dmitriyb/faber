@@ -35,8 +35,8 @@ with `--fresh` as the escape:
    earlier iteration as the loop's value). Iteration ids are stable, so the
    landed iterations are hits; a loop that exhausted left every dependent as
    a hashless skip, so the tail re-dispatches once the extended loop
-   settles. This is what makes the scheduler's boundary stop ("expected N,
-   cap M; raise the cap and resume") a round trip of one config edit.
+   settles. This is what makes raising an exhausted loop's cap and resuming
+   a round trip of one config edit.
    Journals written before the key keep the strict rule.
 4. **Image inputs** — every reachable template's image tag is re-derived and
    compared against the header's recorded tags; a difference (a bumped
@@ -161,8 +161,10 @@ dispatch, failure module mechanism):
 
 A failed generate item is a normal failure plus journal entry — there is no
 "partial run" state distinct from any other partly-completed graph. On resume,
-the generate node re-invokes its data-source command (expansion is run-time),
-instances are re-instantiated, and the same readiness-time lookup applies per
+the step the generate reads its items from always runs again — the IR marks it
+`rerun` and the scheduler never adopts its journaled result — so the items are
+computed now (expansion is run-time), instances are re-instantiated from them,
+and the same readiness-time lookup applies per
 instance: completed items hit the journal and skip, the failed item re-runs,
 items the source no longer emits simply do not exist in the new expansion.
 Fail-stop cascade within the fan-out (the failed item's dependents were

@@ -45,8 +45,10 @@ Run in order, all violations collected:
 1. **Reference resolution.** Every data edge's `from` names an existing node and
    a field declared in that node's output schema. Selector nodes expose their
    underlying step's schema. Generate item bindings (`${item.field}`) are checked
-   against the data-source item contract (`id` and `deps` guaranteed; other
-   fields pass-through typed as declared by the source, or `any` if undeclared).
+   against the item contract (`id` and `deps` guaranteed; other fields
+   pass-through typed `any`). A generate's `@source` edge is exempt from slot
+   resolution (the port is not a target param) and its field must be declared
+   `type: object`.
 
 2. **Slot discipline.** Every required input slot of every node is bound exactly
    once; no binding targets an undeclared slot; no two bindings target the same

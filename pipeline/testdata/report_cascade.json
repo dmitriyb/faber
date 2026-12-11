@@ -3,9 +3,9 @@
     "run_id": "run-test",
     "workflow": "epic",
     "config_hash": "cfg-hash",
-    "ir_hash": "d38c6e3873a04cb493980ddf681f14927a7564718a7ac79ad4f55842c1ccb2eb",
+    "ir_hash": "e03cffa1cc2e13a3d2db547e693c0e566e6310b6b1efb64e25d0582f8d32aad8",
     "totals": {
-      "ok": 5,
+      "ok": 6,
       "failed": 1,
       "skipped_condition": 5,
       "skipped_dependency": 17,
@@ -15,6 +15,34 @@
     "journal": "runs/run-test/journal.jsonl"
   },
   "steps": [
+    {
+      "id": "epic/members",
+      "status": "ok",
+      "duration": "2s",
+      "attempts": 1,
+      "outputs": {
+        "items": {
+          "items": [
+            {
+              "id": "I-1"
+            },
+            {
+              "deps": [
+                "X-9"
+              ],
+              "id": "I-2"
+            },
+            {
+              "deps": [
+                "I-1",
+                "I-2"
+              ],
+              "id": "I-3"
+            }
+          ]
+        }
+      }
+    },
     {
       "id": "epic/tasks",
       "status": "ok",

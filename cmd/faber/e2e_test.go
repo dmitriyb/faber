@@ -49,8 +49,8 @@ func TestReferenceValidateEmitIRGolden(t *testing.T) {
 
 // Verifies eb9f40119b1b: the golden IR has the acceptance shape — the task
 // loop unrolled into three conditional iterations plus the post-loop
-// selector, and the epic generate node carrying the source and sub-workflow
-// refs. Structural spot-checks so the byte-compare above cannot silently
+// selector, and the epic generate node fed by the members step's items edge
+// (members marked rerun) and carrying the sub-workflow ref. Structural spot-checks so the byte-compare above cannot silently
 // bless an empty or truncated golden.
 func TestReferenceGoldenShape(t *testing.T) {
 	ir := string(validateEmitIR(t))
@@ -59,7 +59,9 @@ func TestReferenceGoldenShape(t *testing.T) {
 		`"workflow": "epic"`,
 		`"kind": "generate"`,
 		`"kind": "selector"`,
-		`"source": "members"`,
+		`"source": "members.items"`,
+		`"to_port": "@source"`,
+		`"rerun": true`,
 	} {
 		if !strings.Contains(ir, want) {
 			t.Errorf("emitted IR lacks %s", want)

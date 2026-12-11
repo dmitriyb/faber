@@ -92,7 +92,12 @@ resolve; desugar performs the resolution, not the checking.
    (`${steps...}`), a param/item binding descriptor, or a literal. `depends_on`
    becomes ordering edges. `when:` strings are parsed to extract their step
    references (recorded as condition dependencies) but are carried as CEL source
-   — compilation is the ConditionEvaluator's job at validate time.
+   — compilation is the ConditionEvaluator's job at validate time. A generate's
+   `source: ${steps.<id>.<field>}` becomes a data edge from that step's port to
+   the generate node's reserved port `@source`, resolved like a `with:`
+   reference except that a loop-body step reached through its selector is
+   refused; the step it resolves to is marked `rerun`, so resume always
+   recomputes the items instead of adopting a journaled list.
 
 4. **Canonical emission.** Deterministic node ordering and key ordering; see
    IRModel's serialization contract. `--emit-ir` prints exactly these bytes.

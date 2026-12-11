@@ -181,14 +181,9 @@ type HookSet struct {
 }
 
 type WorkflowDef struct {
-    Params  map[string]ParamDef  `yaml:"params"`
-    Sources map[string]SourceDef `yaml:"sources"`
-    Steps   []StepDef            `yaml:"steps"`
-}
-
-type SourceDef struct {
-    Command string   `yaml:"command"`
-    Args    []string `yaml:"args"`
+    Params  map[string]ParamDef `yaml:"params"`
+    Steps   []StepDef           `yaml:"steps"`
+    RemovedSources yaml.Node    `yaml:"sources"` // decoded only so validation refuses it by name (removed in 0.9.0)
 }
 
 type ParamDef struct {
@@ -219,11 +214,11 @@ type LoopDef struct {
     Max    int       `yaml:"max"`
     Until  string    `yaml:"until"`
     Steps  []StepDef `yaml:"steps"`
-    Expect string    `yaml:"expect"` // sources.<name> printing {"count": N}; the Loader refuses an undeclared source
+    RemovedExpect yaml.Node `yaml:"expect"` // decoded only so validation refuses it by name (removed in 0.9.0)
 }
 
 type GenerateDef struct {
-    Source      string         `yaml:"source"`
+    Source      string         `yaml:"source"` // exactly one ${steps.<id>.<field>}; the field is type: object
     Workflow    string         `yaml:"workflow"`
     With        map[string]any `yaml:"with"`
     MaxParallel int            `yaml:"max_parallel"` // instances running at once; 0 = unbounded beyond --max-parallel
@@ -277,8 +272,8 @@ WiringChecker (resolution):
 
 ```go
 type Ref struct {
-    Root  RefRoot // Params | Steps | Item | Sources
-    Name  string  // param name / step id / item field / source name
+    Root  RefRoot // Params | Steps | Item
+    Name  string  // param name / step id / item field
     Field string  // output field for Steps refs
 }
 

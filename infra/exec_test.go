@@ -14,7 +14,7 @@ import (
 
 // writeScript writes an executable shell script for CommandRunner tests —
 // user commands are opaque files executed directly, so a script stands in for
-// any resolver/data-source/hook without needing docker or nix.
+// any resolver or hook without needing docker or nix.
 func writeScript(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "cmd")
@@ -280,7 +280,7 @@ func TestAdaptersAreFakeable(t *testing.T) {
 }
 
 // Verifies b8db21752444 (IN-F3): a user command's captured stdout is bounded —
-// a data source streaming without limit fails loudly instead of buffering
+// a command streaming without limit fails loudly instead of buffering
 // host memory — and the refusal names the bound, never the bytes.
 func TestUserCmdStdoutBounded(t *testing.T) {
 	if _, err := os.Stat("/bin/sh"); err != nil {

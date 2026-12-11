@@ -118,7 +118,9 @@ Structural, cross-reference, and vocabulary rules — all collected, none fatal-
   bare-name `template.hooks.*` names a declared hook; `template.identity`
   (top-level or `run.identity`) names a declared identity; a
   `template.invoke.profile` names a declared invoke profile; a generate's `source:`
-  names a declared source and its `workflow:` a declared workflow; `depends_on`
+  is exactly one `${steps.<id>.<field>}` reference and its `workflow:` names a
+  declared workflow; a workflow's `sources:` and a loop's `expect:` are refused
+  with the message naming what replaced them (removed in 0.9.0); `depends_on`
   entries name step ids in the same scope.
 - **Invocation-profile rules** (over the *effective* profile — built-in default
   ⊕ named profile ⊕ inline overrides — per referencing template, and standalone
@@ -136,8 +138,8 @@ Structural, cross-reference, and vocabulary rules — all collected, none fatal-
   token** (`/<skill>`), not a library reference — it is neither resolved against the
   `Skills` library nor checked for set membership. This scoping is what keeps every
   existing config (which sets `skill:` with no `skills:` library) valid.
-- Binding syntax: every `${...}` parses to one of the four legal roots; `${item.*}`
-  only inside generate bindings; `${sources.*}` only as a generate source.
+- Binding syntax: every `${...}` parses to one of the three legal roots; `${item.*}`
+  only inside generate bindings.
 - Enum values: `credentials.services.*.mode` in {proxy, file, helper}; remote has
   exactly one of `host_key_file` / `tofu: true`; resource strings parse.
 - **Identifier grammars.** Step ids match `[A-Za-z][A-Za-z0-9_-]*` — the

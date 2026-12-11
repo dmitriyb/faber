@@ -7,7 +7,7 @@
       "preq_id": "4267f6b0c531",
       "type": "functional",
       "title": "Workflow schema definition",
-      "description": "Define the orchestrator.yaml schema as six named component libraries plus a project assembly. Libraries: images ({packages, overlay, optional pin} — a pure Nix toolset with an optional per-toolset nixpkgs pin), skills ({dir} — a SKILL.md tree), hooks ({path} — an executable), invoke_profiles (named agent-CLI invocation dialects — subcommand, prompt/skill/model/effort/budget flag names, prompt template, fixed argv tail, plus the harness's session dialect: a $HOME-relative session_dir for transcript capture and a resume_argv for session-resuming re-entry — all opaque values; the engine keeps one anonymous built-in default reproducing the previous behavior byte-for-byte and no vendor presets), templates (composition nodes referencing images/identities/skills/hooks by name, plus mandatory opaque model/effort agent pass-throughs, an optional invoke: block selecting a named profile with field-level inline overrides, run knobs, and typed inputs/output), and workflows (DAGs). The project assembly carries substrate (version, network, remote, credentials, identities) and a top-level include: list; each included file is a partial config contributing library entries, merged as the union of the named maps. Dual-mode: a template may use named references OR the current inline forms (build: {packages, overlay, pin}, hooks: {context: <path>}, skills: {dir, link}, run.identity), resolving to the same IR. The optional image/build pin is config's own PinDef (config never imports infra); when present both rev and sha256 are required. Go structs map to YAML sections with yaml tags (custom UnmarshalYAML for the StepDef union and the skills sequence-or-mapping form). The schema contains no domain-specific field names."
+      "description": "Define the orchestrator.yaml schema as six named component libraries plus a project assembly. Libraries: images ({packages, overlay, optional pin} — a pure Nix toolset with an optional per-toolset nixpkgs pin), skills ({dir} — a SKILL.md tree), hooks ({path} — an executable), invoke_profiles (named agent-CLI invocation dialects — subcommand, prompt/skill/model/effort/budget flag names, prompt template, fixed argv tail, plus the harness's session dialect: a $HOME-relative session_dir for transcript capture and a resume_argv for session-resuming re-entry — all opaque values; the engine keeps one anonymous built-in default reproducing the previous behavior byte-for-byte and no vendor presets), templates (composition nodes referencing images/identities/skills/hooks by name, plus mandatory opaque model/effort agent pass-throughs, an optional invoke: block selecting a named profile with field-level inline overrides, run knobs, and typed inputs/output), and workflows (DAGs). The project assembly carries substrate (version, network, remote, credentials, identities) and a top-level include: list; each included file is a partial config contributing library entries, merged as the union of the named maps. Dual-mode: a template may use named references OR the current inline forms (build: {packages, overlay, pin}, hooks: {context: <path>}, skills: {dir, link}, run.identity), resolving to the same IR. The optional image/build pin is config's own PinDef (config never imports infra); when present both rev and sha256 are required. Go structs map to YAML sections with yaml tags (custom UnmarshalYAML for the StepDef union and the skills sequence-or-mapping form). The schema contains no domain-specific field names. A workflow's sources: and a loop's expect:, removed in 0.9.0, are refused by name with a message saying what replaced them."
     },
     {
       "id": "9bdc00533e50",
@@ -17,11 +17,11 @@
       "description": "Concurrency bounds are data in orchestrator.yaml, never policy in a script: a root-only substrate section lanes: {name: max} declares named bounds; a template's lane: names one, taking a lane slot per box; a generate's max_parallel: bounds that fan-out's concurrently running instances. Validation refuses a lane that is not declared, a declared lane below 1, and a negative max_parallel. Desugaring carries the lane name on the resolved template, the bound on the generate spec, and the declared lanes on the IR root, all omitted when absent so the emitted IR stays byte-identical to before the fields existed. faber learns no domain word: a lane is a user-named bound."
     },
     {
-      "id": "6fc8922b8a41",
+      "id": "7e0c982752d4",
       "preq_id": "4267f6b0c531",
       "type": "functional",
-      "title": "Loop expectation",
-      "description": "A loop may declare expect: <source name>, an opaque command of the enclosing workflow's sources (the same {command, args} shape generate uses) that prints {\"count\": N}, the iterations the loop is expected to need; the mapping from the user's work to iterations is the command's business. Validation refuses an undeclared source. Desugaring records a loop table entry {id, max, command, args} on the IR root for every loop that declares one, omitted otherwise (byte-stable IR). HashIRCapFree is the cap-tolerant resume key: the workflow desugared with every loop's max forced to 1 and hashed, equal across caps and different across any other change; the journal header carries it and the resume command's early guard accepts a differing full hash when the cap-free keys match."
+      "title": "Cap-free resume key",
+      "description": "HashIRCapFree is the cap-tolerant resume key: the workflow desugared with every loop's max forced to 1 and hashed, equal across caps and different across any other change; the journal header carries it and the resume command's early guard accepts a differing full hash when the cap-free keys match."
     },
     {
       "id": "255893ae16eb",
@@ -35,14 +35,14 @@
       "preq_id": "78296a64cc3c",
       "type": "functional",
       "title": "Opaque policy seams",
-      "description": "All domain behavior enters through opaque, engine-agnostic config values: hook script paths (context, prelude, postlude, on_failure), data-source commands for generate, resolver commands for credentials, and free-form param names. The schema never names a tracker, gate service, or spec tool; faber passes these values through without interpreting their contents."
+      "description": "All domain behavior enters through opaque, engine-agnostic config values: hook script paths (context, prelude, postlude, on_failure), resolver commands for credentials, and free-form param names. The schema never names a tracker, gate service, or spec tool; faber passes these values through without interpreting their contents."
     },
     {
       "id": "014aaac22619",
       "preq_id": "885a56cfa694",
       "type": "functional",
       "title": "Desugaring to JSON IR",
-      "description": "Compile the validated YAML into the JSON IR: a uniform acyclic graph of agent, sub-workflow, and generate nodes. Bounded loop sugar (loop {until, max: N}) unrolls into a linear chain of N conditional iterations; named sub-workflows are resolved by reference; sub-workflow composition is flattened or nested per the IR model. The executed IR never contains a Loop op.",
+      "description": "Compile the validated YAML into the JSON IR: a uniform acyclic graph of agent, sub-workflow, and generate nodes. Bounded loop sugar (loop {until, max: N}) unrolls into a linear chain of N conditional iterations; named sub-workflows are resolved by reference; sub-workflow composition is flattened or nested per the IR model. The executed IR never contains a Loop op. A generate's source, exactly one ${steps.<id>.<field>} reference resolved in the generate's scope (a loop-body step seen from outside its loop is refused), becomes a data edge into the generate node's reserved @source port, and the step it names is marked rerun so resume never adopts its journaled output.",
       "depends_on": ["23a6be447cc8"]
     },
     {
@@ -50,7 +50,7 @@
       "preq_id": "84225a4ae7ed",
       "type": "functional",
       "title": "Reference wiring validation",
-      "description": "Validate the typed dataflow over the IR: every ${steps.X.field} reference resolves to a declared output field of step X with a compatible type; every template input slot is bound exactly once from a legal source (param, item, literal, step output); the reference graph plus depends_on edges is acyclic; a step's declared tool needs are a subset of its template's package list. All violations are collected with field paths and reported together.",
+      "description": "Validate the typed dataflow over the IR: every ${steps.X.field} reference resolves to a declared output field of step X with a compatible type; every template input slot is bound exactly once from a legal source (param, item, literal, step output); the reference graph plus depends_on edges is acyclic; a step's declared tool needs are a subset of its template's package list; a generate's @source edge reads an output field declared type: object. All violations are collected with field paths and reported together.",
       "depends_on": ["014aaac22619"]
     },
     {
@@ -80,9 +80,9 @@
     {
       "id": "36547319009b",
       "name": "SchemaTypes",
-      "description": "The Go struct tree mirroring orchestrator.yaml: Config (substrate + include + six library maps), the ImageDef/SkillDef/HookDef/InvokeProfileDef library entries (ImageDef and inline BuildDef optionally carrying a per-toolset nixpkgs PinDef; InvokeProfileDef using pointer/slice carriers so field-level absence layers while explicit emptiness stays meaningful), the dual-mode TemplateDef (named references or inline forms, plus the composable invoke: block), WorkflowDef, StepDef, ParamDef, SourceDef, binding references. Owns the params typing vocabulary, the closed set of slot-binding source forms, the named-vs-inline disambiguation rules, and the declarer-relative path convention.",
+      "description": "The Go struct tree mirroring orchestrator.yaml: Config (substrate + include + six library maps), the ImageDef/SkillDef/HookDef/InvokeProfileDef library entries (ImageDef and inline BuildDef optionally carrying a per-toolset nixpkgs PinDef; InvokeProfileDef using pointer/slice carriers so field-level absence layers while explicit emptiness stays meaningful), the dual-mode TemplateDef (named references or inline forms, plus the composable invoke: block), WorkflowDef, StepDef, ParamDef, binding references. Owns the params typing vocabulary, the closed set of slot-binding source forms, the named-vs-inline disambiguation rules, and the declarer-relative path convention.",
       "content": "arch_schema_types.md",
-      "implements": ["23a6be447cc8", "255893ae16eb", "8a79b4f5c699", "9bdc00533e50", "6fc8922b8a41"]
+      "implements": ["23a6be447cc8", "255893ae16eb", "8a79b4f5c699", "9bdc00533e50", "7e0c982752d4"]
     },
     {
       "id": "c21cc21b5668",
@@ -97,7 +97,7 @@
       "name": "Desugarer",
       "description": "The frontend-to-IR compiler: resolves each dual-mode template reference (image/hooks/identity/skills, named or inline) into the existing ResolvedTemplate shape, resolves a template's invoke: block into a fully concrete ResolvedInvoke (built-in default ⊕ named profile ⊕ inline overrides; absent ⇒ nil ⇒ byte-identical IR), unrolls bounded loops into conditional chains, resolves named sub-workflow references, expands compact with: bindings into explicit typed edges, and emits the deterministic JSON IR. The resolved IR shape is preserved; the sole delta is the skills leg widening from a single {dir, link} to the resolved (name->dir) delivery set.",
       "content": "arch_desugarer.md",
-      "implements": ["014aaac22619", "0ebbdd8f836b", "9bdc00533e50", "6fc8922b8a41"],
+      "implements": ["014aaac22619", "0ebbdd8f836b", "9bdc00533e50", "7e0c982752d4"],
       "uses": ["36547319009b", "0dd11f0c10bb"]
     },
     {

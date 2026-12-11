@@ -205,10 +205,18 @@ func (c *wiringChecker) passResolution(g *IR, byID map[string]*Node, outputs map
 			continue
 		}
 		if fields, ok := outputs[e.From]; ok {
-			if _, ok := fields[e.FromPort]; !ok {
+			f, ok := fields[e.FromPort]
+			switch {
+			case !ok:
 				c.add(e.To, edgePath(e), "references %s.%s — output field does not exist%s",
 					e.From, e.FromPort, didYouMean(e.FromPort, sortedKeys(fields)))
+			case e.ToPort == GenSourcePort && f.Type != "object":
+				c.add(e.To, edgePath(e), "references %s.%s of type %s — a generate's source must be declared type: object",
+					e.From, e.FromPort, f.Type)
 			}
+		}
+		if e.ToPort == GenSourcePort {
+			continue // the items port, not a target-workflow param
 		}
 		if slots, ok := inputs[e.To]; ok {
 			if _, ok := slots[e.ToPort]; !ok {
@@ -222,6 +230,9 @@ func (c *wiringChecker) passResolution(g *IR, byID map[string]*Node, outputs map
 func edgePath(e Edge) string {
 	if e.IsOrdering() {
 		return "depends_on"
+	}
+	if e.ToPort == GenSourcePort {
+		return "generate.source"
 	}
 	return "with." + e.ToPort
 }
@@ -323,7 +334,7 @@ func (c *wiringChecker) passTypes(g *IR, outputs map[string]map[string]FieldDef,
 					c.add(n.ID, path, "type mismatch: params.%s %s", b.Name, reason)
 				}
 			case BindItem:
-				// The data-source item contract guarantees id and deps; other
+				// The item contract guarantees id and deps; other
 				// fields pass through typed as any.
 				if t := itemFieldType(b.Field); t != "" && t != dst.Type {
 					c.add(n.ID, path, "type mismatch: item.%s is %s, slot wants %s", b.Field, t, dst.Type)
@@ -343,7 +354,7 @@ func (c *wiringChecker) passTypes(g *IR, outputs map[string]map[string]FieldDef,
 	}
 }
 
-// itemFieldType returns the guaranteed type of a data-source item field, or ""
+// itemFieldType returns the guaranteed type of a generate item field, or ""
 // for pass-through fields (typed as any).
 func itemFieldType(field string) string {
 	switch field {

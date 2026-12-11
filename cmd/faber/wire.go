@@ -279,7 +279,6 @@ func (w *wiredExecutor) Execute(ctx context.Context, ir *config.IR, params confi
 			Log:           logger,
 		},
 		Hooks:      &failure.ExecHookRunner{Log: logger},
-		Source:     infra.NewCommandRunner(logger),
 		Workflows:  opts.Targets,
 		Images:     images,
 		ImageCheck: w.docker,

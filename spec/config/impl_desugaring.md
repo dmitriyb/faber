@@ -11,7 +11,6 @@ type IR struct {
     Nodes     []Node           `json:"nodes"` // sorted by ID
     Edges     []Edge           `json:"edges"` // sorted by (To, ToPort)
     Lanes     map[string]int   `json:"lanes,omitempty"` // the config's declared bounds, omitted when none
-    Loops     []LoopSpec       `json:"loops,omitempty"` // loops declaring expect: {id, max, command, args}
 }
 // IterationOf(segment) decodes "<loop>@<i>" — the one decoder of the id grammar's loop
 // shape (executor bounds, reporter rollups, resume's cap floor); LoopBounds(ir) reads
@@ -32,7 +31,16 @@ type Node struct {
     When     *CondSpec         `json:"when,omitempty"`
     Retry    int               `json:"retry,omitempty"`
     OnFailure string           `json:"on_failure,omitempty"`
+    Rerun    bool              `json:"rerun,omitempty"` // a generate reads it: never a journal hit on resume
 }
+
+type GenSpec struct {
+    Source      string                 `json:"source"` // "<step>.<field>" as written; display only, the edge is truth
+    Workflow    string                 `json:"workflow"`
+    Bindings    map[string]BindingDesc `json:"bindings"`
+    MaxParallel int                    `json:"max_parallel,omitempty"`
+}
+const GenSourcePort = "@source" // the generate's items edge; no slot name starts with '@'
 
 type Edge struct {
     From     string `json:"from"`
@@ -138,9 +146,10 @@ is already a `<name>/SKILL.md` root, so the builder bakes it directly with no
 `<name>` wrapper. Emitting a wrapped
 one-entry `Sources` for the inline case would double-nest it
 (`/faber/skills/<name>/<name>/SKILL.md`); that is why the two forms resolve to
-different fields. `GenSpec` carries the source
-command/args, the target workflow *name* (expansion is run-time), and the item
-binding template. `SelSpec` lists the coalesced candidates newest-first.
+different fields. `GenSpec` carries the source reference as written (for
+display), the target workflow *name* (expansion is run-time), the item binding
+template and the instance bound; the items arrive on the data edge into
+`GenSourcePort`. `SelSpec` lists the coalesced candidates newest-first.
 
 ## Algorithm
 
@@ -159,7 +168,12 @@ emit(cfg, wf, scope, params):
                       bindings/edges from step.With  (expandBinding per entry)
       use(workflow):  node(kind=sub-workflow, sub=emit(cfg, target, scope+"/"+step.ID, ...))
                       with: entries become the sub-IR's param bindings
-      generate:       node(kind=generate, gen={source, workflow, with-template})
+      generate:       node(kind=generate, gen={source "X.f", workflow, with-template, max_parallel})
+                      source: ${steps.X.f} -> data Edge{from: resolvePlain(X), from_port: f,
+                                                        to: this, to_port: GenSourcePort}
+                      mark node resolvePlain(X) Rerun   # after the level is emitted
+                      # resolvePlain = resolveInScope minus selectors: a loop-body step
+                      # seen from outside its loop is refused
       loop:           unrollLoop(step)
     when: -> CondSpec{cel, deps=stepRefsIn(cel)}
     depends_on -> ordering edges

@@ -12,7 +12,7 @@ ready node (queue ordered by node ID)
         ├─ condition check ──────── false ──► skipped-condition ──┐
         │        ConditionEvaluator                               │
         ├─ journal lookup ────────── ok hit ► cached ok ──────────┤
-        │        (step-id, input-hash)                            │
+        │        (step-id, input-hash; never for a rerun node)    │
         ├─ meter admission ──┬─ defer(until) ► re-queue at wake   │
         │                    └─ reject ──────► failed ────────────┤
         ▼  admit                                                  │
@@ -20,7 +20,7 @@ box run (agent module; retry loop from failure module)            │
         │  result record (429 w/ reset re-enters as defer)        │
         ▼                                                         ▼
 generate node? ── GenerateExpander ── splice ──►  journal append + decrement
-   │  data-source command (infra.CommandRunner)   dependents; failed -> BFS
+   │  @source edge: the source step's payload      dependents; failed -> BFS
    │  {items:[{id,deps,...}]} -> instance subgraphs  skipped-dependency
    ▼                                                              │
 selector node? resolve newest ok candidate (pure wiring)          │
@@ -35,17 +35,17 @@ selector node? resolve newest ok candidate (pure wiring)          │
 |----------|-------|----------|
 | IR -> Scheduler | `IR{nodes[], edges[]}` + `map[string]any` params | canonical struct from the frontend; executor never reads Config |
 | Scheduler -> ConditionEvaluator | node's `CondSpec` + settled payloads | activation `{steps: {name: {field: value}}, params: {...}}`; skipped dep ⇒ false without eval |
-| Scheduler -> Journal | `(step-id, input-hash)` | hash covers resolved inputs + template identity + image tag; ok hits skip the run; skip records are null-hash, never hits |
+| Scheduler -> Journal | `(step-id, input-hash)` | hash covers resolved inputs + template identity + image tag; ok hits skip the run; skip records are null-hash, never hits; a node marked `rerun` (the step a generate reads) is never looked up |
 | Scheduler -> Meter | step estimate | decision `admit \| defer(until) \| reject`; unit-tagged Cost |
 | Scheduler -> box | resolved node (template, bindings, identity) | one result record per attempt: `{status, payload\|error, timing, attempt}`; the skills leg, the hooks and faber-box are image content, nothing is staged per attempt |
-| GenerateExpander -> data source | argv via infra.CommandRunner | stdout `{"items":[{"id","deps",...}]}`; anything else = contract error |
+| Scheduler -> GenerateExpander | the `@source` edge's settled payload field + instance params | value `{"items":[{"id","deps",...}]}`; anything else = contract error; a source not settled ok skips the generate before expansion |
 | GenerateExpander -> Scheduler | `Splice{nodes, edges}` | applied atomically on the loop goroutine before the generate node settles |
 | Journal -> RunReporter | header + append-only records | report is a pure function of journal + IR; in-memory state never consulted |
 
 ## Error paths
 
 Per-node failure is a record, not an exception: a failed box run (after
-retries), a rejected admission, a data-source contract violation, or a
+retries), a rejected admission, a source contract violation, or a
 loop-exhausted selector all settle their node `failed` and trigger the same
 BFS — transitive dependents settle `skipped-dependency` with the ancestor
 named, independent branches continue, and the run itself keeps going until

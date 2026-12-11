@@ -56,7 +56,7 @@
       "preq_id": "78296a64cc3c",
       "type": "functional",
       "title": "Deferred: generic context resolvers",
-      "description": "Backlog (design edge case 4): richer context gathering (resolve a work item to its authoritative documents) without faber learning the user's spec or tracker tooling — likely a declared resolve_context command contract mirroring the data-source contract. First pass: the context hook is a single opaque script."
+      "description": "Backlog (design edge case 4): richer context gathering (resolve a work item to its authoritative documents) without faber learning the user's spec or tracker tooling — likely a declared resolve_context command contract with a typed JSON output. First pass: the context hook is a single opaque script."
     }
   ],
   "components": [

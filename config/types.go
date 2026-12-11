@@ -4,8 +4,8 @@
 // the faber CLI entry points and structured logging.
 //
 // The schema is mechanism, not policy: all domain behavior enters through
-// opaque config values (hook script paths, data-source commands, resolver
-// commands, free-form param names). Nothing in this package interprets their
+// opaque config values (hook script paths, resolver commands, free-form
+// param names). Nothing in this package interprets their
 // contents.
 package config
 
@@ -373,18 +373,14 @@ type HookSet struct {
 	OnFailure string `yaml:"on_failure,omitempty" json:"on_failure,omitempty"`
 }
 
-// WorkflowDef declares a typed params interface, data sources for generate,
-// and an ordered step list (order is documentation, edges are truth).
+// WorkflowDef declares a typed params interface and an ordered step list
+// (order is documentation, edges are truth).
 type WorkflowDef struct {
-	Params  map[string]ParamDef  `yaml:"params,omitempty"`
-	Sources map[string]SourceDef `yaml:"sources,omitempty"`
-	Steps   []StepDef            `yaml:"steps,omitempty"`
-}
-
-// SourceDef is an opaque data-source command for generate.
-type SourceDef struct {
-	Command string   `yaml:"command,omitempty"`
-	Args    []string `yaml:"args,omitempty"`
+	Params map[string]ParamDef `yaml:"params,omitempty"`
+	Steps  []StepDef           `yaml:"steps,omitempty"`
+	// RemovedSources is decoded only so validation can refuse the 0.8 key
+	// by name; the lenient decoder would otherwise drop it silently.
+	RemovedSources yaml.Node `yaml:"sources,omitempty" json:"-"`
 }
 
 // ParamDef is the single typing vocabulary used end to end: workflow params,
@@ -422,15 +418,13 @@ type LoopDef struct {
 	Max   int       `yaml:"max,omitempty"`
 	Until string    `yaml:"until,omitempty"`
 	Steps []StepDef `yaml:"steps,omitempty"`
-	// Expect names a sources.<name> command that prints {"count": N} — the
-	// iterations the loop is expected to need. The scheduler runs it at the
-	// loop's entry and at every iteration boundary and pauses the run when
-	// N exceeds Max, so an insufficient cap stops the run before work is
-	// wasted. Opaque: faber compares a number with a cap, nothing more.
-	Expect string `yaml:"expect,omitempty"`
+	// RemovedExpect is decoded only so validation can refuse the 0.8 key by
+	// name.
+	RemovedExpect yaml.Node `yaml:"expect,omitempty" json:"-"`
 }
 
-// GenerateDef fans a named workflow out over a data source at run time.
+// GenerateDef fans a named workflow out at run time over the items one
+// step outputs: Source is exactly one ${steps.<id>.<field>} reference.
 type GenerateDef struct {
 	Source   string         `yaml:"source,omitempty"`
 	Workflow string         `yaml:"workflow,omitempty"`

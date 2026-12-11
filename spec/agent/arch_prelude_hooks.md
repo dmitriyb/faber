@@ -110,9 +110,9 @@ so that a re-run attempt and an interactive reconstruction see the same box.
 
 First pass, the context hook is a single opaque script, which means rich
 context gathering (resolve a work item to its authoritative documents) is
-buried in user shell. Reserved: a declared `resolve_context` command contract
-mirroring the generate data-source contract — an opaque user command with a
-typed JSON output the engine can thread — so context resolution becomes
+buried in user shell. Reserved: a declared `resolve_context` contract — an
+opaque user command with a typed JSON output the engine can thread — so
+context resolution becomes
 declarative without faber ever learning the user's tracker or spec tooling.
 Nothing in the first-pass bundle convention blocks this: a resolver would
 simply become a structured producer of the same bundle.

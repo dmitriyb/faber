@@ -4,8 +4,9 @@ Integration scenarios spanning Scheduler, ConditionEvaluator, GenerateExpander,
 and RunReporter — the module-level behaviors of executing an IR to a report.
 (Unit tests live beside the code.) Everything below the scheduler is faked at
 its typed seam: a scripted StepRunner returning canned result records per node
-ID (with optional latency), an in-memory journal, a scripted meter, a fake
-CommandRunner for data sources, and an injected clock for defer wakes. No
+ID (with optional latency), an in-memory journal, a scripted meter, and an
+injected clock for defer wakes; a generate's items are the scripted output of
+its source step, returned by the same StepRunner. No
 docker anywhere in this section.
 
 ## Fixtures
@@ -15,8 +16,9 @@ docker anywhere in this section.
   contract is those bytes).
 - Small hand-written IRs: a diamond (a -> b,c -> d), two independent chains,
   a wide fan-out (12 parallel nodes).
-- Scripted data-source outputs: three items with `I-3.deps = [I-1, I-2]`,
-  empty set, malformed JSON, duplicate ids, in-set dep cycle.
+- Scripted source-step outputs (the `items` field of the reference epic's
+  `members` step): three items with `I-3.deps = [I-1, I-2]`, empty set, a
+  value without `items`, duplicate ids, in-set dep cycle, over the ceiling.
 
 ## Scenarios
 
@@ -42,8 +44,8 @@ docker anywhere in this section.
    then admit; separately a step failure carrying a rate-limit reset:
    both re-enter at the injected clock's wake, consume no retry attempt, and
    the report line shows the defer count and total wait.
-7. **Epic fan-out respects item deps.** Reference epic IR + the three-item
-   source: instances `epic/tasks[I-1]` and `[I-2]` run concurrently,
+7. **Epic fan-out respects item deps.** Reference epic IR + the members step
+   scripted to output the three items: instances `epic/tasks[I-1]` and `[I-2]` run concurrently,
    `[I-3]`'s sources become ready only after both instances' sinks settle;
    each instance's merge runs under its own subgraph; the generate node's
    payload records `{count: 3}`.
@@ -191,29 +193,28 @@ docker anywhere in this section.
     own; the text sink renders a waiting event as `ready  <crumb>  waiting
     for <reason>`.
 
-28. **Boundary stop at entry.** The task loop with `expect` returning
-    `{"count": 5}` under cap 3: implement (before the loop) runs, no
-    iteration node is dispatched or journaled, the run returns `RunPaused`
-    with `task/review-cycle: expected 5, cap 3; raise the cap and resume`,
-    the run-end record is `paused` with that detail, and the stream carries
-    `loop-expected` and `pause-requested`.
-29. **Within the cap.** `{"count": 2}`: the loop converges as usual; the
-    command ran exactly twice (entry and one boundary — never for the unused
-    cap), its args resolved from the scope's params, and two `loop-expected`
-    events carry count 2 and cap 3.
-30. **Expect failure.** A failing command or `{"items": []}` fails the
-    iteration's triggering review node with `source-contract` and merge
-    settles skipped-dependency.
-31. **Expectation on the stream.** After `loop-expected 12 of up to 45` the
-    text sink renders iteration crumbs as `cycles 3/12 (cap 45)`.
+28. **Source not ok skips the fan-out.** A generate's source step scripted
+    to fail, or skipped by its own condition: the generate settles
+    `skipped-dependency` naming the source, no instance node exists, and no
+    instance box ran. A source that settles ok without the field the edge
+    reads fails the generate (`expansion`) before anything is launched.
+29. **Resume re-derives the items.** A run whose members step emitted `I-1`
+    (completed) and `I-2` (failed), resumed with the members step now
+    emitting only `I-2`: the members step runs again (its journaled `ok`
+    record is not adopted), `[I-2]` re-runs, nothing is instantiated for
+    `I-1`, and no box ran for it.
+30. **Step values reach every instance.** A generate whose `with:` binds a
+    target param from `${steps.<id>.<field>}`: every instance's agents see
+    the upstream step's settled value in that param.
 
 ## Edge cases
 
 - Empty item set: generate node settles ok, zero instances, dependents
   proceed, report shows the fan-out summary `0 items`; exit 0.
-- Malformed source output, duplicate ids, missing `${item.field}`, and an
-  in-set dep cycle: each fails the generate node with the contract error
-  naming the violation; no instance node was ever created.
+- A source value without `items`, duplicate ids, missing `${item.field}`, an
+  in-set dep cycle, and an expansion over the node ceiling: each fails the
+  generate node with the contract error naming the violation; no instance
+  node was ever created and no box ran.
 - Deps pointing outside the item set are ignored: no edge, no error.
 - Meter `reject` settles the node failed with the budget error; propagation
   is indistinguishable from any other failure.

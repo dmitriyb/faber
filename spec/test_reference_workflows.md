@@ -3,7 +3,7 @@
 The acceptance example the engine must run. This single `orchestrator.yaml` is the
 completeness test for the whole design: it is the dogfooded shell harness translated
 into pure config. Every domain-specific behavior reduces to an opaque script, a
-param name, or a data-source command — faber itself never learns what an "item",
+or a param name — faber itself never learns what an "item",
 a "gateway", or a "reviewer" is beyond the config values.
 
 ## The reference orchestrator.yaml
@@ -100,6 +100,21 @@ templates:
     output:
       merged: {type: bool, required: true}
 
+  list-members:
+    build:
+      packages: [git, openssh, jq]
+    run:
+      identity: reviewer
+    skill: list-members
+    agent_optional: true                    # the prelude computes the items and skips the agent
+    hooks:
+      prelude: ./hooks/list-members         # tracker query through the gateway -> items document
+      postlude: ./hooks/emit-members        # writes output.json {"items": <document>}
+    inputs:
+      group: {type: string, required: true}
+    output:
+      items: {type: object, required: true}
+
 workflows:
   # One work item: implement -> (review; fix)* until approved -> merge.
   task:
@@ -129,19 +144,19 @@ workflows:
         when: steps.review.verdict == "approved"       # post-loop ref = final executed iteration
         with: {repo: ${params.repo}, pr: ${steps.implement.pr}}
 
-  # A group of work items: fan the task workflow out over a data source.
+  # A group of work items: compute the item graph in a box, fan the task
+  # workflow out over it.
   epic:
     params:
       repo: {type: string, required: true}
       group: {type: string, required: true}
-    sources:
-      members:
-        command: ./hooks/list-members       # opaque; contract: {"items":[{"id":..,"deps":[..]}]}
-        args: ["${params.group}"]
     steps:
+      - id: members
+        use: list-members
+        with: {group: ${params.group}}
       - id: tasks
         generate:
-          source: members
+          source: ${steps.members.items}    # {"items":[{"id":..,"deps":[..]}]}
           workflow: task
           with: {repo: ${params.repo}, item: ${item.id}}
           # inter-instance edges derived from each item's deps
@@ -159,9 +174,13 @@ Notes on fidelity to the proven harness:
   each task instance settles its review loop and then merges its own PR under the
   merger identity. This resolves the plan's open "merger" question in favor of
   merge-as-a-real-step.
-- The data-source contract `{items: [{id, deps}]}` is the harness's tracker query
-  (members-of-group plus dependency edges) with the tracker-specific parts hidden
-  behind `./hooks/list-members`.
+- The items contract `{items: [{id, deps}]}` is the harness's tracker query
+  (members-of-group plus dependency edges), run in the `list-members` box with
+  the tracker-specific parts hidden behind its hooks: the prelude queries the
+  tracker through the gateway and requests the agent skip, the postlude writes
+  the document as the `items` output. Like every step it reaches only the
+  gateway, under a role key; nothing runs on the host. It re-runs on every
+  resume, so the fan-out follows the tracker as it is now.
 
 ## Setup
 
@@ -171,7 +190,7 @@ Notes on fidelity to the proven harness:
 - A sandbox repo registered at the gateway with signed-commit enforcement, a
   fingerprint->role map covering the three identity keys, and a role-content rule
   (e.g. item-state transitions restricted to the reviewer key).
-- `faber validate orchestrator.yaml` passes; `faber build` produces the four images
+- `faber validate orchestrator.yaml` passes; `faber build` produces the five images
   via Nix.
 
 ## Scenarios
@@ -195,14 +214,17 @@ Notes on fidelity to the proven harness:
    each instance lands and merges its own PR.
 5. **Desugared IR golden file.** `faber validate --emit-ir` on this file matches
    the committed golden IR byte-for-byte (loop unrolled to three conditional
-   iterations plus the post-loop selector; generate node carrying the source ref
-   and sub-workflow ref).
+   iterations plus the post-loop selector; `members` marked `rerun` with a data
+   edge from its `items` port into the generate node's `@source`; generate node
+   carrying the sub-workflow ref).
 
 ## Edge cases
 
-- `list-members` emits `{items: []}`: the generate node is a no-op, the epic run
+- `list-members` outputs `{items: []}`: the generate node is a no-op, the epic run
   report shows zero instances, exit 0.
-- `list-members` emits malformed JSON: the generate node fails with the
-  data-source contract error; nothing was launched.
+- `list-members` outputs a document without `items`: the generate node fails
+  with the source contract error; nothing was launched. A `list-members` that
+  fails (its output contract refuses a malformed `output.json`) skips the
+  generate as skipped-dependency.
 - A `with:` binding referencing `${steps.implement.branch}` typo'd as
   `${steps.implement.branches}` fails `faber validate`, not the run.

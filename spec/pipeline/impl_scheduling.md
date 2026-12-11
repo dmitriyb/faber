@@ -215,7 +215,10 @@ func (s *Scheduler) Run(ctx context.Context) error {
    tag is recomputed here from the node's `ResolvedTemplate` via the `imageTagger`
    seam, which must carry the template's pin into its reconstructed `BuildDef`, so a
    pinned toolset's resume tag matches the one `faber build` produced (see
-   `spec/infra/impl_nix_build.md`, "Run-time tag reconstruction").
+   `spec/infra/impl_nix_build.md`, "Run-time tag reconstruction"). A node
+   with `Rerun` set (the desugarer marks the step a generate reads) skips the
+   lookup: its hash is still computed and journaled, but no prior record is
+   adopted, so a resumed generate expands over freshly computed items.
 3. **Selector**: resolve newest `ok` candidate; exhaustion condition true on
    the final iteration ⇒ settle `failed(loop-exhausted)`, else adopt payload.
 4. Otherwise spawn a worker: acquire a slot, `meter.Estimate` ⇒ on
@@ -241,8 +244,15 @@ case expanded:
     s.splice(ev) // add nodes+edges, seed in-degrees, rewire dependents
 ```
 
-Generate nodes dispatch to `expand.Expand` in a worker; the `expanded` event
-carries the splice (or the contract error, settling the node failed). The node
+Generate nodes first read their inbound data edges on the loop goroutine,
+as `settleSubEntry` does for a sub-workflow entry: the edge into the reserved
+port `config.GenSourcePort` (`@source`) yields the items document, every other
+edge yields the instance param of its port; an edge whose source did not
+settle `ok` settles the generate `skipped-dependency` naming it, and an `ok`
+source without the field fails it (`expansion`). They then dispatch to
+`expand.Expand` in a worker with the document and the edge-bound params; the
+`expanded` event carries the splice (or the contract error, settling the node
+failed). The node
 settles `ok` only after the splice is applied, so no dependent can slip
 between expansion and rewiring.
 
@@ -307,36 +317,11 @@ from `IR.Lanes`. Release happens in the `evSettled`/`evDeferred` folds
 through `releasePools`, so a defer frees the lane for the next box exactly
 as it frees the semaphore.
 
-## The expect gate
-
-```go
-loops    map[string]config.LoopSpec // loop prefix id -> {Max, Command, Args}; entry IR + subs, instances rebased at expansion
-checked  map[string]int             // loop -> highest iteration the command ran for
-expected map[string]int             // loop -> last count
-pauseDetail string                  // the cap stop's message (run-end detail, RunPaused.Detail)
-func (s *scheduler) unexpectedIteration(id) (loop, iter, ok)  // outermost declared loop whose iteration id enters first
-func (s *scheduler) startExpect(ctx, n, loop, iter)           // worker: expander.expectCount(spec, n.env) -> evExpected
-func (s *scheduler) applyExpected(ev)                          // fold on the loop goroutine
-```
-
-`dispatch` evaluates the node's condition first, then asks
-`unexpectedIteration`; a hit parks the node (`nsRunning`, `outstanding++`)
-and runs the command host-side through the generate expander's runner
-(`expectCount`: args resolved from the node's scope like data-source args,
-stdout decoded as `{"count": N}`, N >= 0, else a contract error).
-`applyExpected` records the boundary (`checked`), then: an error settles the
-node failed with `sourceContractResult`; `count > Max` sets `paused` and
-`pauseDetail` (the pause gate then stops every grant and dispatch, the
-executor writes the detail into the run-end record and `RunPaused`), leaving
-the node undispatched for resume; otherwise the count is emitted
-(`loop-expected`, with the cap) and the node is pushed back to the ready
-heap. `evExpected` is the worker-to-loop message, like `evExpanded`.
-
 ## Progress events and the per-attempt output log
 
 ```go
 type EventKind string // run-started | step-started | step-settled | step-deferred | step-waiting |
-                      // loop-expected | generate-expanded | pause-requested | run-ended
+                      // generate-expanded | pause-requested | run-ended
 type Event struct {
     Kind EventKind; Time time.Time; Step string
     Template string; Attempt int                         // step-started

@@ -22,7 +22,7 @@ func FuzzParseRef(f *testing.F) {
 		}
 		// An accepted ref names a known root and non-empty parts.
 		switch ref.Root {
-		case RootParams, RootItem, RootSources:
+		case RootParams, RootItem:
 			if ref.Name == "" {
 				t.Fatalf("accepted %q with empty name", s)
 			}

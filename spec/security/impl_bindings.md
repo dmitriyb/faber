@@ -187,7 +187,7 @@ func NewCheckBindingSet(identity *IdentityBinding, volume, sourceRepo, keyPath s
   `checkRepoShape`, then the repository seeded once per name under a mutex:
   `git -C <sourceRepo> bundle create --quiet <tempfile> --all` through the
   command runner into a temporary file (not the runner's stdout, which is
-  bounded for data-source commands; a repository with no commit cannot be
+  bounded for small command output; a repository with no commit cannot be
   bundled and fails here; a missing `sourceRepo` — no repository in the
   working directory — fails the step before launch, saying so), its bytes as
   the stdin of a seed container the `Seeder` runs — `ContainerSpec{Name:

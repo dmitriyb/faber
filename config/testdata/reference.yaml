@@ -95,6 +95,26 @@ templates:
     output:
       merged: {type: bool, required: true}
 
+  # Computes a group's item graph in a box: the prelude queries the tracker
+  # through the gateway and skips the agent, the postlude writes the items.
+  list-members:
+    build:
+      packages: [git, openssh, jq]
+    run:
+      env: {FABER_AGENT_CLI: agent-cli}
+      identity: reviewer
+    skill: list-members
+    model: agent-model
+    effort: low
+    agent_optional: true
+    hooks:
+      prelude: ./hooks/list-members
+      postlude: ./hooks/emit-members
+    inputs:
+      group: {type: string, required: true}
+    output:
+      items: {type: object, required: true}
+
 workflows:
   # One work item: implement -> (review; fix)* until approved -> merge.
   task:
@@ -124,18 +144,18 @@ workflows:
         when: steps.review.verdict == "approved"
         with: {repo: "${params.repo}", pr: "${steps.implement.pr}"}
 
-  # A group of work items: fan the task workflow out over a data source.
+  # A group of work items: fan the task workflow out over the items the
+  # members step computes.
   epic:
     params:
       repo: {type: string, required: true}
       group: {type: string, required: true}
-    sources:
-      members:
-        command: ./hooks/list-members
-        args: ["${params.group}"]
     steps:
+      - id: members
+        use: list-members
+        with: {group: "${params.group}"}
       - id: tasks
         generate:
-          source: members
+          source: "${steps.members.items}"
           workflow: task
           with: {repo: "${params.repo}", item: "${item.id}"}

@@ -62,15 +62,17 @@ templates:
 workflows:
   task:
     params: {repo: {type: string, required: true}, item: {type: string, required: true}}
-    sources: {items: {command: ./hooks/list-items, args: ["--repo", "${params.repo}"]}}  # generate's data source
     steps:
       - id: implement
         use: implement
         with: {repo: "${params.repo}", item: "${params.item}"}
       - id: review-cycle
-        loop: {max: 3, until: "steps.review.verdict == \"approved\"", steps: [ ... ], expect: todo}  # expect: a sources.<name> printing {"count": N}; N > max pauses the run before work is wasted
+        loop: {max: 3, until: "steps.review.verdict == \"approved\"", steps: [ ... ]}
+      - id: plan
+        use: list-items                 # its template's output declares items: {type: object}
+        with: {repo: "${params.repo}"}
       - id: fan-out
-        generate: {source: items, workflow: per-item, with: {item: "${source.item}"}, max_parallel: 4}  # max_parallel: at most 4 instances at once
+        generate: {source: "${steps.plan.items}", workflow: per-item, with: {item: "${item.id}"}, max_parallel: 4}  # source: one step output {"items": [...]}; max_parallel: at most 4 instances at once
       - id: merge
         use: merge
         when: "steps.review.verdict == \"approved\""
@@ -131,11 +133,13 @@ The optional session dialect — `session_dir` (where the harness writes session
 `ParamDef` is one vocabulary used for workflow params, template inputs, and template outputs alike: `type`, `required`, `default`, `enum`.
 An output field a step declares is exactly what `steps.<id>.<field>` downstream may reference — there is no separate output-typing system to keep in sync.
 
-## Data-source commands and `generate`
+## `generate` and loop caps
 
-`sources.<name>` names an opaque executable (`command` + `args`, argv only — never a shell) that emits items at run time; a `generate` step fans a named workflow out over those items, deriving one instance per item and inter-instance edges from each item's own `deps` field.
+A `generate` step fans a named workflow out over items computed by an ordinary step: `source: "${steps.<id>.<field>}"` names one output field, declared `{type: object}` in that step's template, whose value is `{"items": [{"id": "I-1", "deps": ["I-0"], ...}]}`. faber derives one instance per item and inter-instance edges from each item's own `deps` field; other item fields bind through `${item.<field>}`. The source step runs in a box like any other — pinned image, the gate as its only remote, its role key, hooks and the output contract — so a typical one sets `agent_optional: true`, computes the items in its prelude, requests the agent skip, and writes `output.json` in its postlude. It must sit in the generate's own scope (a step inside a loop body is refused unless the generate is in the same body). On `faber resume` the source step always runs again, never a journal hit, so the fan-out is over the items as they are now: an item it no longer emits gets no instance.
 See `spec/pipeline/arch_generate_expander.md` for the expansion algorithm and node-count bound.
 
-A loop may name an `expect:` source — an opaque command of the workflow's `sources:` that prints `{"count": N}`, the iterations the loop is expected to need (how your tasks map to iterations is the command's business). faber runs it when the loop is entered and at every iteration boundary; if `N` exceeds `max`, the run pauses (exit 4) with `<loop>: expected N, cap M; raise the cap and resume`. Raise `max` in the config and `faber resume`: a raised cap is the one config change resume accepts without `--fresh` (the journal header carries a cap-free IR key), the landed iterations stay journal hits, and the run re-enters where it stopped. Lowering a cap below executed iterations is refused.
+`sources:` and a loop's `expect:` were removed in 0.9.0; a config that still declares either fails `faber validate` saying so.
+
+A loop whose cap runs out fails at its post-loop selector. Raise `max` in the config and `faber resume`: a raised cap is the one config change resume accepts without `--fresh` (the journal header carries a cap-free IR key), the landed iterations stay journal hits, and the run re-enters where it stopped. Lowering a cap below executed iterations is refused.
 
 Three bounds gate a box launch, granted together in id order: the run-wide `--max-parallel`, a generate's own `max_parallel` (its instances only), and the lane a template names. `lanes:` is a root-only substrate section of `name: max` pairs; `lanes: {landing: 1}` with `lane: landing` on the merge template makes landings strictly sequential while everything else fans out. A node held by a full pool or lane shows up on the progress stream as `ready  <step>  waiting for lane landing 1 of 1`.
