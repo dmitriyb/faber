@@ -49,8 +49,12 @@ acceptance environment only.
    different paths → identical tag (bytes, not paths); a template with no skills
    leg and no hooks still folds the faber-box bytes. `faber build` refuses,
    before staging, a faber-box that is not a linux ELF of the image's
-   architecture, a hook failing the hook-file check, and a skills source that
-   is not a directory, naming the template and the path; the rendered
+   architecture, a hook failing the hook-file check, a skills source that is
+   not a directory, a skills tree holding a dangling link, a link to a
+   directory or a FIFO, and a named source with no `SKILL.md` at its root or an inline
+   root with no `<name>/SKILL.md`, naming the template and the path; a
+   symlinked `SKILL.md` stages with its target's bytes and tags as the regular
+   file would, and a change to the target's bytes moves the tag; the rendered
    expression carries the `faber-inputs` derivation with one `install` line per
    declared slot and the skills copy only when a leg is declared.
 3b. **Run-time tag equals build-time tag across the `imageTagger` seam.** For a

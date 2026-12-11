@@ -88,7 +88,7 @@ func (b *ImageBuilder) imageTag(name string, build config.BuildDef, in stagedInp
     for _, hk := range in.hooks {               // declared in-box slots, fixed order: context, prelude, postlude
         fmt.Fprintf(h, "hook %s %x\n", hk.slot, sha256.Sum256(hk.data))
     }
-    for _, f := range in.skills {               // every regular file, sorted by relative path
+    for _, f := range in.skills {               // every file (a symlink as its target), sorted by relative path
         fmt.Fprintf(h, "skill %s %d %x\n", f.rel, exec01(f), sha256.Sum256(f.data)) // 1 when executable
     }
     return fmt.Sprintf("faber/%s:%x", name, h.Sum(nil)[:6])
@@ -106,8 +106,8 @@ unchanged string, so nothing about the fold changes for a pin-less build). Twelv
 chars of tag suffice — a collision only risks skipping a rebuild, and the namespace
 is one user's templates. After the overlay, the engine inputs fold in the same
 bytes-not-paths way: the faber-box binary, each declared in-box hook in slot
-order, and every regular file of the skills tree (relative path, executable bit,
-bytes) in sorted order — so the same inputs read from different paths yield the
+order, and every file of the skills tree (relative path, executable bit,
+bytes; a symlink at its own path with its target's bytes and bit) in sorted order — so the same inputs read from different paths yield the
 same tag, and one changed byte in a hook or a faber upgrade yields a new one.
 
 ### Run-time tag reconstruction (the `imageTagger` seam)
@@ -160,8 +160,13 @@ imported as `./…` path literals, so no user path is spliced into Nix source an
 the bytes the tag hashed are the bytes the build imports. Before staging, `Build`
 refuses a faber-box that is not a linux ELF of the image's architecture (magic,
 class, `e_machine` against the Linux variant of the host arch the expression
-targets), a hook that fails `config.CheckHookFile`, and a skills source that is
-not a directory, each naming the template and the path.
+targets), a hook that fails `config.CheckHookFile`, a skills source that is
+not a directory, a skills entry `readTree` cannot read as a regular file (a link
+whose target is unreadable or not a regular file, a FIFO, a device), and a
+skills source with no `SKILL.md` (`holdsSkill`: a named source at `<name>/`, an
+inline root under at least one `<name>/`), each naming the template and the
+path. The refusals live in the input read, so the run-time tag (`faber run`,
+resume) and the live view's image check refuse the same tree.
 
 The `${rev}` and `${sha256}` splices are the resolved pin's fields
 (`b.resolvePin(build)`), so a per-image pin fetches its own nixpkgs snapshot and a
