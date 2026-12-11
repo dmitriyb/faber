@@ -102,6 +102,24 @@ templates:
     output:
       merged: {type: bool, required: true}
 
+  list-members:
+    build:
+      packages: [git, openssh, jq]
+    run:
+      env: {FABER_AGENT_CLI: agent-cli}
+      identity: reviewer
+    skill: list-members
+    model: agent-model
+    effort: low
+    agent_optional: true                    # the prelude computes the items and skips the agent
+    hooks:
+      prelude: ./hooks/list-members         # tracker query through the gateway -> items document
+      postlude: ./hooks/emit-members        # writes output.json {"items": <document>}
+    inputs:
+      group: {type: string, required: true}
+    output:
+      items: {type: object, required: true}
+
 workflows:
   # One work item: implement -> (review; fix)* until approved -> merge.
   task:
@@ -131,19 +149,19 @@ workflows:
         when: steps.review.verdict == "approved"       # post-loop ref = final executed iteration
         with: {repo: "${params.repo}", pr: "${steps.implement.pr}"}
 
-  # A group of work items: fan the task workflow out over a data source.
+  # A group of work items: compute the item graph in a box, fan the task
+  # workflow out over it.
   epic:
     params:
       repo: {type: string, required: true}
       group: {type: string, required: true}
-    sources:
-      members:
-        command: ./hooks/list-members       # opaque; contract: {"items":[{"id":..,"deps":[..]}]}
-        args: ["${params.group}"]
     steps:
+      - id: members
+        use: list-members
+        with: {group: "${params.group}"}
       - id: tasks
         generate:
-          source: members
+          source: "${steps.members.items}"    # {"items":[{"id":..,"deps":[..]}]}
           workflow: task
           with: {repo: "${params.repo}", item: "${item.id}"}
           # inter-instance edges derived from each item's deps

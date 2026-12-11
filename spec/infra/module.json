@@ -7,7 +7,7 @@
       "preq_id": "d2d2116639cc",
       "type": "functional",
       "title": "Typed subprocess interfaces",
-      "description": "All external tool invocations (docker, git, nix, user-supplied resolver and data-source commands) go through typed Go interfaces backed by os/exec, using the tools' structured output modes (docker --format json, git plumbing, nix --json) — never free-text stdout scraping; docker exec, with and without the operator's terminal, and the inspect-based running query are among those verbs. Every interface accepts a context.Context and is fakeable in tests."
+      "description": "All external tool invocations (docker, git, nix, user-supplied resolver and cleanup commands) go through typed Go interfaces backed by os/exec, using the tools' structured output modes (docker --format json, git plumbing, nix --json) — never free-text stdout scraping; docker exec, with and without the operator's terminal, and the inspect-based running query are among those verbs. Every interface accepts a context.Context and is fakeable in tests."
     },
     {
       "id": "0acac696dcf1",

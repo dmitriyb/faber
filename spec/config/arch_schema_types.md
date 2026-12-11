@@ -405,7 +405,6 @@ that single unmarshal-time `SkillsRef`.
 ```
 WorkflowDef
 ├── Params   map[string]ParamDef   the typed params interface
-├── Sources  map[string]SourceDef  data-source commands for generate
 └── Steps    []StepDef             ordered list; order is documentation, edges are truth
 ```
 
@@ -414,8 +413,23 @@ WorkflowDef
 | Form | Fields | Desugars to |
 |------|--------|-------------|
 | use-step | `id`, `use` (template or workflow name), `with`, `when`, `depends_on`, `retry`, `on_failure` | one `agent` or `sub-workflow` IR node |
-| loop-step | `id`, `loop {max, until, steps, expect?}` | an unrolled conditional chain (see Desugarer); `expect` names a `sources.<name>` command printing `{"count": N}` — the lever that stops a run before an insufficient cap wastes work |
-| generate-step | `id`, `generate {source, workflow, with}` | one `generate` IR node |
+| loop-step | `id`, `loop {max, until, steps}` | an unrolled conditional chain (see Desugarer) |
+| generate-step | `id`, `generate {source, workflow, with, max_parallel}` | one `generate` IR node, fed by a data edge from the step `source` names |
+
+A generate's `source` is exactly one `${steps.<id>.<field>}` reference: the
+items are computed by an ordinary box step, and the field, declared `type:
+object` in that step's template output, carries `{"items": [{"id", "deps",
+...}]}`. The step resolves in the generate's scope as a `with:` reference
+does, except that a step inside a loop body the generate is outside of is
+refused (it would resolve to the post-loop selector; the step a generate
+reads always re-runs on resume, see Desugarer).
+
+Two keys of 0.8 are refused by name, so a stale config says what replaced
+them instead of being silently ignored by the lenient decoder: a workflow's
+`sources:` ("sources were removed in 0.9.0: produce the items as a step
+output and reference it as generate.source") and a loop's `expect:` ("loop
+expect was removed in 0.9.0"). The schema structs keep the two keys only to
+refuse them.
 
 ## The params typing vocabulary
 
@@ -431,12 +445,13 @@ can override it for multi-repo runs.
 ## The closed set of binding sources
 
 A `with:` value is either a literal or one interpolated reference. References have
-exactly four roots:
+exactly three roots:
 
 - `${params.name}` — a workflow param
 - `${steps.id.field}` — a prior step's output field (**this is the DAG edge**)
 - `${item.field}` — the current generate item (only inside a generate's `with:`)
-- `${sources.name}` — a declared data source (only as a generate's `source:`)
+
+A generate's `source:` uses the same `${steps.id.field}` form.
 
 Nothing else interpolates. There is no environment access, no host filesystem
 access, no arbitrary expression in a binding — conditions (`when:`, `until:`) are

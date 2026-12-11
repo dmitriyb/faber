@@ -1,6 +1,6 @@
 // Package pipeline is the IR executor: topological parallel scheduling over
 // the desugared DAG, CEL condition evaluation, run-time generate expansion
-// over user data-source items, failure propagation with skip semantics, and
+// over the items a step outputs, failure propagation with skip semantics, and
 // journal-derived run reporting.
 //
 // The package is mechanism, not policy: it schedules a proven graph, runs
@@ -21,7 +21,6 @@ import (
 
 	"github.com/dmitriyb/faber/config"
 	"github.com/dmitriyb/faber/failure"
-	"github.com/dmitriyb/faber/infra"
 	"github.com/dmitriyb/faber/metering"
 )
 
@@ -48,13 +47,12 @@ type ImageChecker interface {
 // Executor satisfies the config CLI's Executor seam. Every field is an
 // injected capability; nothing global. Store and (for real runs) Boxes are
 // required; the rest degrade gracefully (nil Images hashes with an empty tag,
-// nil Source fails generate nodes with a contract error, nil JSONOut skips
-// the machine report, nil ImageCheck skips the run preflight).
+// nil JSONOut skips the machine report, nil ImageCheck skips the run
+// preflight).
 type Executor struct {
 	Store      *failure.Store        // run journals (required)
 	Boxes      BoxRunner             // box-run seam (required to execute agent nodes)
 	Hooks      failure.HookRunner    // on_failure cleanup
-	Source     infra.CommandRunner   // generate data-source commands
 	Workflows  map[string]*config.IR // generate target IRs by workflow name
 	Images     ImageTagger           // template image tags (journal hash input)
 	ImageCheck ImageChecker          // run preflight: images present, daemon up
@@ -171,9 +169,6 @@ func (e *Executor) Execute(ctx context.Context, ir *config.IR, params config.Par
 		maxPar:   opts.MaxParallel,
 		genPools: map[string]*pool{},
 		lanes:    lanePools(ir.Lanes),
-		loops:    loopSpecs(ir, ""),
-		checked:  map[string]int{},
-		expected: map[string]int{},
 		events:   make(chan event),
 		done:     make(chan struct{}),
 		seed:     seed,
@@ -185,7 +180,7 @@ func (e *Executor) Execute(ctx context.Context, ir *config.IR, params config.Par
 		boxes:    e.Boxes,
 		images:   e.Images,
 		sink:     e.Events,
-		expand:   &expander{runner: e.Source, irs: e.Workflows},
+		expand:   &expander{irs: e.Workflows},
 		clock:    clock,
 		log:      log,
 		runID:    runID,
@@ -218,9 +213,6 @@ func (e *Executor) Execute(ctx context.Context, ir *config.IR, params config.Par
 	case pausedEnd:
 		end.Status = failure.RunEndPaused
 		end.Detail = "pause requested; in-flight steps settled, nothing further dispatched"
-		if s.pauseDetail != "" {
-			end.Detail = s.pauseDetail
-		}
 	}
 	end = endRun(end)
 	s.emit(Event{Kind: EventRunEnded, Time: end.Finished, RunID: runID, RunStatus: end.Status, Failed: end.Failed, Halted: end.Halted, Detail: end.Detail})
@@ -246,38 +238,9 @@ func (e *Executor) Execute(ctx context.Context, ir *config.IR, params config.Par
 		return &RunHalted{RunID: runID, Steps: s.halts}
 	}
 	if pausedEnd {
-		return &RunPaused{RunID: runID, Detail: s.pauseDetail}
+		return &RunPaused{RunID: runID}
 	}
 	return nil
-}
-
-// loopSpecs collects every loop expectation of an IR and its sub-workflow
-// graphs, keyed by loop prefix id, with the ids rebased under prefix (""
-// for the entry IR; the instance scope for a generate target, whose own
-// workflow prefix is replaced).
-func loopSpecs(ir *config.IR, prefix string) map[string]config.LoopSpec {
-	out := map[string]config.LoopSpec{}
-	var walk func(*config.IR)
-	walk = func(g *config.IR) {
-		if g == nil {
-			return
-		}
-		for _, l := range g.Loops {
-			id := l.ID
-			if prefix != "" {
-				id = prefix + strings.TrimPrefix(id, g.Workflow+"/")
-			}
-			l.ID = id
-			out[id] = l
-		}
-		for i := range g.Nodes {
-			if g.Nodes[i].Sub != nil {
-				walk(g.Nodes[i].Sub)
-			}
-		}
-	}
-	walk(ir)
-	return out
 }
 
 // lanePools builds the lane pools from the IR's declared bounds.
@@ -320,15 +283,11 @@ func (e *RunHalted) ExitCode() int { return 3 }
 // own process exit code so a supervising script branches on the code, never
 // on report text; failure (1) and halt (3) outrank it.
 type RunPaused struct {
-	RunID  string
-	Detail string // "" for an operator's pause request; the loop's message for a cap stop
+	RunID string
 }
 
-// Error names the paused run, why, and the way back in.
+// Error names the paused run and the way back in.
 func (e *RunPaused) Error() string {
-	if e.Detail != "" {
-		return fmt.Sprintf("pipeline: run %s paused: %s; resume with `faber resume %s`", e.RunID, e.Detail, e.RunID)
-	}
 	return fmt.Sprintf("pipeline: run %s paused on request; resume with `faber resume %s`", e.RunID, e.RunID)
 }
 

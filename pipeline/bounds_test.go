@@ -41,9 +41,9 @@ func maxConcurrent(spans [][2]time.Time) int {
 // implement boxes at once, while the run-wide bound stays unlimited.
 func TestBounds_GenerateMaxParallel(t *testing.T) {
 	h := epicHarness(t)
-	h.exec.Source = &fakeSource{stdout: itemsJSON(
+	h.boxes.script("epic/members", sourcePayload(itemsJSON(
 		map[string]any{"id": "I-1"}, map[string]any{"id": "I-2"}, map[string]any{"id": "I-3"}, map[string]any{"id": "I-4"},
-	)}
+	)))
 	ir := loadReferenceIR(t, "reference_epic.ir.json")
 	for i := range ir.Nodes {
 		if ir.Nodes[i].Kind == config.KindGenerate {

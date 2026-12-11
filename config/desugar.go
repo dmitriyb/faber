@@ -54,8 +54,23 @@ func (d *desugarer) addf(path, format string, args ...any) {
 type builder struct {
 	nodes []Node
 	edges []Edge
-	loops []LoopSpec      // loops declaring an expect command
 	made  map[string]bool // node ids appended, for selector dedupe
+}
+
+// markRerun flags every node a generate's @source edge leaves from. It runs
+// once the level is emitted, since the source step may follow the generate.
+func (b *builder) markRerun() {
+	src := map[string]bool{}
+	for _, e := range b.edges {
+		if e.ToPort == GenSourcePort {
+			src[e.From] = true
+		}
+	}
+	for i := range b.nodes {
+		if src[b.nodes[i].ID] {
+			b.nodes[i].Rerun = true
+		}
+	}
 }
 
 func (b *builder) addNode(n Node) {
@@ -152,7 +167,8 @@ func (d *desugarer) emitWorkflow(wfName, scope string) *IR {
 	b := &builder{made: map[string]bool{}}
 	lvl := newLevel(nil, scope, wf.Steps)
 	d.emitSteps(b, wf, wf.Steps, lvl, "workflows."+wfName+".steps", nil)
-	ir := &IR{IRVersion: IRVersion, Workflow: wfName, Nodes: b.nodes, Edges: b.edges, Loops: b.loops}
+	b.markRerun()
+	ir := &IR{IRVersion: IRVersion, Workflow: wfName, Nodes: b.nodes, Edges: b.edges}
 	if len(d.cfg.Lanes) > 0 {
 		ir.Lanes = make(map[string]int, len(d.cfg.Lanes))
 		for name, n := range d.cfg.Lanes {
@@ -258,9 +274,14 @@ func (d *desugarer) bakeScopeDefaults(bindings map[string]BindingDesc, target st
 func (d *desugarer) emitGenerate(b *builder, wf WorkflowDef, s StepDef, lvl *level, sp string, gates []condPiece) {
 	nodeID := lvl.prefix + "/" + s.ID
 	g := s.Generate
-	src, ok := wf.Sources[g.Source]
-	if !ok {
-		d.addf(sp+".generate.source", "unknown source %q", g.Source)
+	ref, err := ParseGenerateSource(g.Source)
+	if err != nil {
+		d.addf(sp+".generate.source", "%v", err)
+		return
+	}
+	from, err := d.resolveSourceStep(lvl, ref.Name)
+	if err != nil {
+		d.addf(sp+".generate.source", "%v", err)
 		return
 	}
 	if _, ok := d.cfg.Workflows[g.Workflow]; !ok {
@@ -271,9 +292,7 @@ func (d *desugarer) emitGenerate(b *builder, wf WorkflowDef, s StepDef, lvl *lev
 		ID:   nodeID,
 		Kind: KindGenerate,
 		Gen: &GenSpec{
-			Source:      g.Source,
-			Command:     src.Command,
-			Args:        append([]string(nil), src.Args...),
+			Source:      ref.Name + "." + ref.Field,
 			Workflow:    g.Workflow,
 			Bindings:    d.expandBindings(b, g.With, lvl, sp+".generate.with", nodeID, true),
 			MaxParallel: g.MaxParallel,
@@ -281,6 +300,7 @@ func (d *desugarer) emitGenerate(b *builder, wf WorkflowDef, s StepDef, lvl *lev
 		Retry:     s.Retry,
 		OnFailure: s.OnFailure,
 	}
+	b.edges = append(b.edges, Edge{From: from, FromPort: ref.Field, To: nodeID, ToPort: GenSourcePort})
 	d.bakeScopeDefaults(node.Gen.Bindings, g.Workflow, g.With, sp+".generate")
 	node.When = d.stepCond(b, s.When, lvl, sp, gates)
 	d.emitDependsOn(b, s, lvl, sp, nodeID)
@@ -306,17 +326,6 @@ func (d *desugarer) unrollLoop(b *builder, wf WorkflowDef, s StepDef, lvl *level
 		d.addf(sp+".loop", "unrolling loop %q would exceed the %d-node sanity ceiling (%d body nodes x max %d)",
 			s.ID, maxUnrolledNodes, countSteps(ld.def.Steps), ld.def.Max)
 		return
-	}
-
-	if ld.def.Expect != "" {
-		src, ok := wf.Sources[ld.def.Expect]
-		if !ok {
-			d.addf(sp+".loop.expect", "unknown source %q", ld.def.Expect)
-			return
-		}
-		b.loops = append(b.loops, LoopSpec{
-			ID: lvl.prefix + "/" + s.ID, Max: ld.def.Max, Command: src.Command, Args: append([]string(nil), src.Args...),
-		})
 	}
 
 	// The loop-step's own when: applies to every iteration's nodes.
@@ -466,8 +475,6 @@ func (d *desugarer) expandBindings(b *builder, with map[string]any, lvl *level, 
 				continue
 			}
 			b.edges = append(b.edges, Edge{From: from, FromPort: bind.Ref.Field, To: toNode, ToPort: slot})
-		case RootSources:
-			d.addf(slotPath, "${sources.*} is not a legal binding value")
 		}
 	}
 	return out
@@ -489,6 +496,26 @@ func (d *desugarer) resolveStep(b *builder, lvl *level, step string) (string, er
 			ld := l.loops[loopID]
 			if ld.body[step] {
 				return d.ensureSelector(b, ld, step, "")
+			}
+		}
+	}
+	return "", fmt.Errorf("unknown step %q", step)
+}
+
+// resolveSourceStep resolves a generate's source step as resolveStep does,
+// except that a loop-body step seen from outside its loop is refused: it
+// would resolve to the selector, not to a step resume can re-run.
+func (d *desugarer) resolveSourceStep(lvl *level, step string) (string, error) {
+	for l := lvl; l != nil; l = l.parent {
+		if id, ok := l.plain[step]; ok {
+			return id, nil
+		}
+		if _, ok := l.loops[step]; ok {
+			return "", fmt.Errorf("steps.%s references a loop step, which has no output fields", step)
+		}
+		for _, loopID := range sortedKeys(l.loops) {
+			if l.loops[loopID].body[step] {
+				return "", fmt.Errorf("steps.%s is inside loop %q; a generate's source must be a step outside any loop the generate is not in", step, loopID)
 			}
 		}
 	}

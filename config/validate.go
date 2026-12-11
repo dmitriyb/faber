@@ -579,27 +579,19 @@ func (v *validator) checkParamDefs(path string, defs map[string]ParamDef) {
 	}
 }
 
+// The 0.8 keys refused by name, so a stale config says what replaced them.
+const (
+	removedSourcesMsg = "sources were removed in 0.9.0: produce the items as a step output and reference it as generate.source"
+	removedExpectMsg  = "loop expect was removed in 0.9.0"
+)
+
 func (v *validator) checkWorkflows() {
 	for _, name := range sortedKeys(v.cfg.Workflows) {
 		wf := v.cfg.Workflows[name]
 		path := "workflows." + name
 		v.checkParamDefs(path+".params", wf.Params)
-		for _, src := range sortedKeys(wf.Sources) {
-			s := wf.Sources[src]
-			if s.Command == "" {
-				v.addf(path+".sources."+src+".command", "required")
-			}
-			for i, arg := range s.Args {
-				b, err := ParseBinding(arg)
-				argPath := fmt.Sprintf("%s.sources.%s.args[%d]", path, src, i)
-				if err != nil {
-					v.addf(argPath, "%v", err)
-					continue
-				}
-				if b.IsRef && b.Ref.Root != RootParams {
-					v.addf(argPath, "source args may only reference ${params.*} (got %s)", b.Ref)
-				}
-			}
+		if !wf.RemovedSources.IsZero() {
+			v.addf(path+".sources", "%s", removedSourcesMsg)
 		}
 		if len(wf.Steps) == 0 {
 			v.addf(path+".steps", "must be non-empty")
@@ -681,16 +673,14 @@ func (v *validator) checkSteps(path string, wf WorkflowDef, steps []StepDef, see
 			if len(s.With) > 0 {
 				v.addf(sp+".with", "loop steps take no with: bindings")
 			}
-			if s.Loop.Expect != "" {
-				if _, ok := wf.Sources[s.Loop.Expect]; !ok {
-					v.addf(sp+".loop.expect", "unknown source %q", s.Loop.Expect)
-				}
+			if !s.Loop.RemovedExpect.IsZero() {
+				v.addf(sp+".loop.expect", "%s", removedExpectMsg)
 			}
 			v.checkSteps(sp+".loop.steps", wf, s.Loop.Steps, seen, stepIDsAt(s.Loop.Steps, scopeIDs))
 		case s.Generate != nil:
 			g := s.Generate
-			if _, ok := wf.Sources[g.Source]; !ok {
-				v.addf(sp+".generate.source", "unknown source %q", g.Source)
+			if _, err := ParseGenerateSource(g.Source); err != nil {
+				v.addf(sp+".generate.source", "%v", err)
 			}
 			if _, ok := v.cfg.Workflows[g.Workflow]; !ok {
 				v.addf(sp+".generate.workflow", "unknown workflow %q", g.Workflow)
@@ -714,9 +704,7 @@ func (v *validator) checkLanes() {
 }
 
 // checkBindings verifies binding syntax: every ${...} parses to one of the
-// four legal roots, ${item.*} appears only inside generate bindings, and
-// ${sources.*} is never a with: value (a source is named by a generate's
-// source: field, not interpolated).
+// three legal roots, and ${item.*} appears only inside generate bindings.
 func (v *validator) checkBindings(path string, with map[string]any, inGenerate bool) {
 	for _, slot := range sortedKeys(with) {
 		b, err := ParseBinding(with[slot])
@@ -733,8 +721,6 @@ func (v *validator) checkBindings(path string, with map[string]any, inGenerate b
 			if !inGenerate {
 				v.addf(slotPath, "${item.*} is only legal inside a generate's with: bindings")
 			}
-		case RootSources:
-			v.addf(slotPath, "${sources.*} is not a legal binding value; name the source in a generate's source: field")
 		}
 	}
 }

@@ -79,10 +79,9 @@ type NixClient interface {
 	Build(ctx context.Context, exprFile string) ([]string, error) // store out paths
 }
 
-// CommandRunner is the opaque-command seam: credential resolvers, generate
-// data-source commands, and host-side cleanup hooks. It is deliberately dumber
-// than the other adapters — it returns raw bytes and lets the caller type
-// them. Because stdout may be a credential, no CommandRunner error or log
+// CommandRunner is the opaque-command seam: credential resolvers and host-side
+// cleanup hooks. It is deliberately dumber than the other adapters — it
+// returns raw bytes and lets the caller type them. Because stdout may be a credential, no CommandRunner error or log
 // record ever carries stdout bytes or the argument list.
 type CommandRunner interface {
 	Run(ctx context.Context, spec CmdSpec) (CmdResult, error)

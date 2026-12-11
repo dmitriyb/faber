@@ -13,9 +13,9 @@ Exactly three in the first pass, discriminated by `kind`:
 
 | kind | Meaning | Payload |
 |------|---------|---------|
-| `agent` | run one box | template ref, resolved input bindings, condition, retry/on_failure policy |
+| `agent` | run one box | template ref, resolved input bindings, condition, retry/on_failure policy; `rerun` when a generate reads its output (resume never adopts its journaled result) |
 | `sub-workflow` | run a nested IR graph | the nested graph (inlined at desugar time), param bindings |
-| `generate` | fan a named sub-workflow out over a data source at run time | source ref, sub-workflow name (kept by reference — expansion is run-time), item binding template |
+| `generate` | fan a named sub-workflow out at run time over the items an upstream step outputs | the source reference as written (display only), sub-workflow name (kept by reference — expansion is run-time), item binding template, instance bound; the items arrive on the data edge into its reserved port `@source` |
 
 The `kind` field is an open discriminator by design: the deferred non-agent step
 kinds (human-approval, wait, pure-command — design edge case 1) will be new kinds

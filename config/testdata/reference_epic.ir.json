@@ -3,14 +3,54 @@
   "workflow": "epic",
   "nodes": [
     {
+      "id": "epic/members",
+      "kind": "agent",
+      "template": {
+        "name": "list-members",
+        "packages": [
+          "git",
+          "openssh",
+          "jq"
+        ],
+        "identity": "reviewer",
+        "resources": {},
+        "env": {
+          "FABER_AGENT_CLI": "agent-cli"
+        },
+        "skill": "list-members",
+        "model": "agent-model",
+        "effort": "low",
+        "agent_optional": true,
+        "hooks": {
+          "prelude": "./hooks/list-members",
+          "postlude": "./hooks/emit-members"
+        },
+        "inputs": {
+          "group": {
+            "type": "string",
+            "required": true
+          }
+        },
+        "output": {
+          "items": {
+            "type": "object",
+            "required": true
+          }
+        }
+      },
+      "bindings": {
+        "group": {
+          "kind": "param",
+          "name": "group"
+        }
+      },
+      "rerun": true
+    },
+    {
       "id": "epic/tasks",
       "kind": "generate",
       "gen": {
-        "source": "members",
-        "command": "./hooks/list-members",
-        "args": [
-          "${params.group}"
-        ],
+        "source": "members.items",
         "workflow": "task",
         "bindings": {
           "item": {
@@ -26,5 +66,12 @@
       "bindings": {}
     }
   ],
-  "edges": []
+  "edges": [
+    {
+      "from": "epic/members",
+      "from_port": "items",
+      "to": "epic/tasks",
+      "to_port": "@source"
+    }
+  ]
 }

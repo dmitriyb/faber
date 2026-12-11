@@ -9,15 +9,15 @@ PROJECT                                                            | RUNS   this
                                                                    |   20260902-170408-d0feb66b  unnamed     task       FAILED     2026-09-02 19:04  15m00s
   PREFLIGHT    status       detail                                 |
   config       ok           valid                                  |
-  images       not checked  4 of 4                                 |
+  images       not checked  5 of 5                                 |
   keys         MISSING      3 of 3 roles                           |
                   implementer         key file not found           |
                   merger              key file not found           |
                   +1 more                                          |
-  hooks        MISSING      5 slots in 3 templates                 |
+  hooks        MISSING      7 slots in 4 templates                 |
                   fix/context         ./hooks/fetch-change missing |
                   implement/context   ./hooks/gather-context missi |
-                  +3 more                                          |
+                  +5 more                                          |
   credentials  MISSING      resolver missing, 1 service            |
                   resolver            ./hooks/get-token missing    |
                                                                    |

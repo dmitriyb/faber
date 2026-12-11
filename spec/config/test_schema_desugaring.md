@@ -23,7 +23,7 @@ code; these are the module-level behaviors that must hold.)
 3. **Loader check catalog.** Each invalid fixture produces its expected
    field-path error and no others: duplicate step id inside a loop body, unknown
    identity in `run.identity`, `${item.x}` outside a generate binding,
-   `${sources.x}` used as a `with:` value, remote with both `host_key_file` and
+   `${sources.x}` (no such root), remote with both `host_key_file` and
    `tofu`, unknown `mode` in credentials.
 4. **Golden desugar (task).** Desugaring `task` matches the golden file
    byte-for-byte: 3 unrolled iterations with gate conditions
@@ -31,9 +31,11 @@ code; these are the module-level behaviors that must hold.)
    iterations, selectors for `review` (referenced post-loop) with candidates
    `[review@3, review@2, review@1]`, merge wired to `implement.pr` via the data
    edge and to the selector via its `when` deps.
-5. **Golden desugar (epic).** The generate node carries the source ref, workflow
-   name `task`, and the item binding template; the `task` sub-IR is NOT inlined
-   (run-time expansion) but was independently desugared and checked.
+5. **Golden desugar (epic).** The `members` agent node is marked `rerun`; a
+   data edge runs from its `items` port to the generate node's `@source`; the
+   generate node carries the source `members.items`, workflow name `task` and
+   the item binding template, and no command; the `task` sub-IR is NOT inlined (run-time expansion) but
+   was independently desugared and checked.
 6. **Determinism.** Desugar the reference 100 times shuffling map iteration
    (`GODEBUG=randseed` variations or an explicit map-order fuzz harness): byte
    output identical. Two configs differing only in YAML key order and comments
@@ -146,12 +148,8 @@ code; these are the module-level behaviors that must hold.)
     desugars `ir.Lanes`; the same `lanes` in an included file is an assembly
     violation naming that file.
 
-14. **Loop expectation and the cap-free key.** `expect: todo` against a
-    declared source reaches the IR's loop table (`flow/cycle`, max, the
-    command and its two args); `expect: ghost` is a loader violation naming
-    the path; `HashIRCapFree` is equal for max 3 and max 5 while `HashIR`
-    differs, and changes when a body step is renamed; an IR without
-    expectations carries no `loops` key.
+14. **The cap-free key.** `HashIRCapFree` is equal for max 3 and max 5 while
+    `HashIR` differs, and changes when a body step is renamed.
 
 15. **Named volumes.** A template `run.volumes: {cache: /cache}` validates
     and reaches the IR unchanged. A key `/host/cache`, `./cache` or
@@ -159,6 +157,17 @@ code; these are the module-level behaviors that must hold.)
     mounted; declare a named volume"; a key `bad name` fails the volume
     name charset; a value `cache` (relative) or `/a:b` (a colon) is refused;
     a value under a reserved path keeps its reserved-path refusal.
+
+16. **Generate source.** `source: ${steps.triage.items}` desugars to the
+    data edge `triage.items -> <generate>.@source`, a `GenSpec` without a
+    command, and `triage` marked `rerun`. `faber validate` refuses, each at
+    `generate.source`: a bare name, a literal, a `${params.*}` reference, a
+    reference with surrounding text; an unknown step; a loop-body step seen
+    from outside its loop; a field the template does not declare (at the
+    edge); a declared field of type `string`. A generate and its source in
+    the same loop body validate. A workflow declaring `sources:` and a loop
+    setting `expect:` each yield exactly one violation carrying the removal
+    message. A config with a source step validates.
 
 ## Edge cases
 

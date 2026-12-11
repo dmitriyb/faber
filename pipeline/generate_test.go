@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -20,19 +19,18 @@ func epicParams() config.Params {
 }
 
 // epicHarness wires the reference epic IR with the task IR as the generate
-// target and a scripted three-item source (I-3 depends on I-1 and I-2; I-2
-// carries an out-of-set dep that must be ignored).
+// target and the members step scripted to output three items (I-3 depends
+// on I-1 and I-2; I-2 carries an out-of-set dep that must be ignored).
 func epicHarness(t *testing.T) *harness {
 	t.Helper()
 	h := newHarness(t)
 	h.params = epicParams()
 	h.exec.Workflows = map[string]*config.IR{"task": loadReferenceIR(t, "reference_task.ir.json")}
-	src := &fakeSource{stdout: itemsJSON(
+	h.boxes.script("epic/members", sourcePayload(itemsJSON(
 		map[string]any{"id": "I-1"},
 		map[string]any{"id": "I-2", "deps": []string{"X-9"}},
 		map[string]any{"id": "I-3", "deps": []string{"I-1", "I-2"}},
-	)}
-	h.exec.Source = src
+	)))
 	h.boxes.deflt = func(box BoxAttempt) failure.Result {
 		switch {
 		case strings.HasSuffix(box.NodeID, "/review"):
@@ -47,7 +45,7 @@ func epicHarness(t *testing.T) *harness {
 }
 
 // Verifies 7c30f5aac83f and ae796d2a1503: the reference epic's generate node
-// fans the task workflow out over the data-source items with
+// fans the task workflow out over the items its members step outputs, with
 // dependency-respecting order — [I-1] and [I-2] run, [I-3]'s sources become
 // ready only after both instances' sinks settle, each instance settles
 // through its own merge, and the generate payload records the item count.
@@ -60,6 +58,7 @@ func TestGenerate_EpicFanOutRespectsItemDeps(t *testing.T) {
 	}
 	states := h.states(t, "run-test")
 	wantStates(t, states, map[string]string{
+		"epic/members":                       StateOK,
 		"epic/tasks":                         StateOK,
 		"epic/tasks[I-1]/implement":          StateOK,
 		"epic/tasks[I-1]/merge":              StateOK,
@@ -140,7 +139,8 @@ func TestGenerate_FanOutCascade(t *testing.T) {
 	}
 }
 
-// genTestIR is a tiny generate IR: gen -> after (ordering dependent).
+// genTestIR is a tiny generate IR: list.items -> gen.@source, gen -> after
+// (ordering dependent), with list marked rerun as the desugarer marks it.
 func genTestIR(bindings map[string]config.BindingDesc) *config.IR {
 	if bindings == nil {
 		bindings = map[string]config.BindingDesc{}
@@ -149,17 +149,20 @@ func genTestIR(bindings map[string]config.BindingDesc) *config.IR {
 		ID:   "w/gen",
 		Kind: config.KindGenerate,
 		Gen: &config.GenSpec{
-			Source:   "src",
-			Command:  "./list-items",
-			Args:     []string{"${params.filter}"},
+			Source:   "list.items",
 			Workflow: "unit",
 			Bindings: bindings,
 		},
 		Bindings: map[string]config.BindingDesc{},
 	}
+	list := agentNode("w/list", "items")
+	list.Rerun = true
 	return testIR("w",
-		[]config.Node{gen, agentNode("w/after", "out")},
-		[]config.Edge{orderEdge("w/gen", "w/after")},
+		[]config.Node{gen, list, agentNode("w/after", "out")},
+		[]config.Edge{
+			{From: "w/list", FromPort: "items", To: "w/gen", ToPort: config.GenSourcePort},
+			orderEdge("w/gen", "w/after"),
+		},
 	)
 }
 
@@ -170,12 +173,12 @@ func unitWorkflow() *config.IR {
 	return testIR("unit", []config.Node{n}, nil)
 }
 
-func genUnitHarness(t *testing.T, stdout []byte, bindings map[string]config.BindingDesc) (*harness, *config.IR) {
+func genUnitHarness(t *testing.T, doc []byte, bindings map[string]config.BindingDesc) (*harness, *config.IR) {
 	t.Helper()
 	h := newHarness(t)
 	h.params = config.Params{"filter": {Type: "string", Value: "all"}}
 	h.exec.Workflows = map[string]*config.IR{"unit": unitWorkflow()}
-	h.exec.Source = &fakeSource{stdout: stdout}
+	h.boxes.script("w/list", sourcePayload(doc))
 	return h, genTestIR(bindings)
 }
 
@@ -188,6 +191,7 @@ func TestGenerate_EmptySetIsNoOp(t *testing.T) {
 		t.Fatalf("run: %v", err)
 	}
 	wantStates(t, h.states(t, "run-test"), map[string]string{
+		"w/list":  StateOK,
 		"w/gen":   StateOK,
 		"w/after": StateOK,
 	})
@@ -200,45 +204,45 @@ func TestGenerate_EmptySetIsNoOp(t *testing.T) {
 	}
 }
 
-// Verifies 175c2f02a73d and 7c30f5aac83f: every data-source contract
-// violation — malformed output, duplicate ids, a missing bound item field, an
-// in-set dep cycle, a failing command — fails the generate node with a
-// structured error naming the violation, no instance node ever exists, and
-// standard propagation handles the dependents.
+// Verifies 175c2f02a73d and 7c30f5aac83f: every contract violation in the
+// source step's items value — not the items document, no items key,
+// duplicate ids, a missing bound item field, an in-set dep cycle, the node
+// ceiling — fails the generate node with a structured error naming the
+// violation, no instance node ever exists, and standard propagation handles
+// the dependents.
 func TestGenerate_ContractViolations(t *testing.T) {
 	itemBind := map[string]config.BindingDesc{"p": {Kind: config.BindItem, Field: "size"}}
 	tests := []struct {
 		name    string
-		stdout  []byte
-		cmdErr  error
+		doc     []byte
 		binds   map[string]config.BindingDesc
 		wantMsg string
 	}{
-		{"malformed JSON", []byte("not json"), nil, nil, "malformed data-source output"},
-		{"missing items key", []byte(`{"other": []}`), nil, nil, "malformed data-source output"},
-		{"empty id", itemsJSON(map[string]any{"id": ""}), nil, nil, "empty id"},
-		{"duplicate ids", itemsJSON(map[string]any{"id": "I-1"}, map[string]any{"id": "I-1"}), nil, nil, "duplicate id"},
-		{"missing item field", itemsJSON(map[string]any{"id": "I-1"}), nil, itemBind, `lacks field "size"`},
+		{"not an items document", []byte(`"text"`), nil, "malformed source output"},
+		{"missing items key", []byte(`{"other": []}`), nil, "malformed source output"},
+		{"items not a list", []byte(`{"items": {"id": "I-1"}}`), nil, "malformed source output"},
+		{"empty id", itemsJSON(map[string]any{"id": ""}), nil, "empty id"},
+		{"duplicate ids", itemsJSON(map[string]any{"id": "I-1"}, map[string]any{"id": "I-1"}), nil, "duplicate id"},
+		{"missing item field", itemsJSON(map[string]any{"id": "I-1"}), itemBind, `lacks field "size"`},
 		{"in-set dep cycle", itemsJSON(
 			map[string]any{"id": "I-1", "deps": []string{"I-2"}},
 			map[string]any{"id": "I-2", "deps": []string{"I-1"}},
-		), nil, nil, "dependency cycle"},
-		{"command failure", nil, errors.New("exit 3"), nil, "data-source command failed"},
-		{"bracket in item id", itemsJSON(map[string]any{"id": "a]/b"}), nil, nil, "must match"},
-		{"quote in item id", itemsJSON(map[string]any{"id": `a"b`}), nil, nil, "must match"},
-		{"newline in item id", itemsJSON(map[string]any{"id": "a\nb"}), nil, nil, "must match"},
-		{"expansion over the node ceiling", oversizedItemsJSON(), nil, nil, "over the 10000-node ceiling"},
+		), nil, "dependency cycle"},
+		{"bracket in item id", itemsJSON(map[string]any{"id": "a]/b"}), nil, "must match"},
+		{"quote in item id", itemsJSON(map[string]any{"id": `a"b`}), nil, "must match"},
+		{"newline in item id", itemsJSON(map[string]any{"id": "a\nb"}), nil, "must match"},
+		{"expansion over the node ceiling", oversizedItemsJSON(), nil, "over the 10000-node ceiling"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h, ir := genUnitHarness(t, tt.stdout, tt.binds)
-			h.exec.Source = &fakeSource{stdout: tt.stdout, err: tt.cmdErr}
+			h, ir := genUnitHarness(t, tt.doc, tt.binds)
 			err := h.run(t, ir, config.RunOptions{})
 			if err == nil {
 				t.Fatalf("want a failed-run error")
 			}
 			states := h.states(t, "run-test")
 			wantStates(t, states, map[string]string{
+				"w/list":  StateOK,
 				"w/gen":   StateFailed,
 				"w/after": StateSkippedDependency,
 			})
@@ -260,6 +264,9 @@ func TestGenerate_ContractViolations(t *testing.T) {
 			}
 			if h.boxes.attempts("w/gen") != 0 {
 				t.Errorf("generate node launched a box")
+			}
+			if got := len(h.boxes.startOrder()); got != 1 {
+				t.Errorf("%d boxes ran, want only the source step: %v", got, h.boxes.startOrder())
 			}
 		})
 	}
@@ -322,25 +329,6 @@ func TestGenerate_CloneRenamesEverything(t *testing.T) {
 		if strings.Contains(target.Nodes[i].ID, "I-9") {
 			t.Errorf("source IR mutated: %s", target.Nodes[i].ID)
 		}
-	}
-}
-
-// Verifies 7c30f5aac83f: the data-source argv resolves ${params.*} from the
-// enclosing scope and passes literals through.
-func TestGenerate_ResolveArgs(t *testing.T) {
-	env := &scopeEnv{params: map[string]any{"filter": "open", "n": 3}}
-	got, err := resolveArgs([]string{"--filter", "${params.filter}", "${params.n}"}, env)
-	if err != nil {
-		t.Fatalf("resolveArgs: %v", err)
-	}
-	want := []string{"--filter", "open", "3"}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("arg[%d] = %q, want %q", i, got[i], want[i])
-		}
-	}
-	if _, err := resolveArgs([]string{"${params.missing}"}, env); err == nil {
-		t.Errorf("unbound param arg resolved without error")
 	}
 }
 

@@ -41,11 +41,11 @@ func wantErrContaining(t *testing.T, err error, want string) {
 
 // Verifies 23a6be447cc8: the struct tree maps 1:1 to YAML — loading the
 // reference yields a Config whose every field survives a marshal/unmarshal
-// cycle unchanged, with all four templates and both workflows present.
+// cycle unchanged, with all five templates and both workflows present.
 func TestSchemaRoundTrip(t *testing.T) {
 	cfg := loadRef(t)
-	if got := len(cfg.Templates); got != 4 {
-		t.Fatalf("want 4 templates, got %d", got)
+	if got := len(cfg.Templates); got != 5 {
+		t.Fatalf("want 5 templates, got %d", got)
 	}
 	if got := len(cfg.Workflows); got != 2 {
 		t.Fatalf("want 2 workflows, got %d", got)
@@ -166,11 +166,11 @@ func TestSchemaLoaderCheckCatalog(t *testing.T) {
 			"workflows.flow.steps[0].with.input: ${item.*} is only legal inside a generate's with: bindings",
 		},
 		{
-			"sources ref used as a with value",
+			"sources root is gone",
 			func(c *Config) {
 				c.Workflows["flow"].Steps[0].With["input"] = "${sources.feed}"
 			},
-			"workflows.flow.steps[0].with.input: ${sources.*} is not a legal binding value",
+			`workflows.flow.steps[0].with.input: reference "sources.feed": unknown root "sources" (legal roots: params, steps, item)`,
 		},
 		{
 			"remote with both host_key_file and tofu",
@@ -322,7 +322,7 @@ func TestSchemaSkillsLegResolved(t *testing.T) {
 }
 
 // Verifies 8a79b4f5c699: domain behavior enters only through opaque values —
-// hook paths, data-source commands, and resolver strings pass through the
+// hook paths and resolver strings pass through the
 // pipeline verbatim and uninterpreted, and the binding grammar rejects any
 // root outside the closed set (no environment or host access can be smuggled
 // into a binding).
@@ -350,12 +350,17 @@ func TestOpaquePolicySeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("desugar epic: %v", err)
 	}
-	gen := epic.Nodes[0].Gen
-	if gen.Command != "./hooks/list-members" || len(gen.Args) != 1 || gen.Args[0] != "${params.group}" {
-		t.Fatalf("data-source command must pass through verbatim, got %+v", gen)
+	var members *Node
+	for i := range epic.Nodes {
+		if epic.Nodes[i].ID == "epic/members" {
+			members = &epic.Nodes[i]
+		}
+	}
+	if members == nil || members.Template.Hooks.Prelude != "./hooks/list-members" || members.Template.Hooks.Postlude != "./hooks/emit-members" {
+		t.Fatalf("the source step's hook paths must pass through verbatim, got %+v", members)
 	}
 
-	for _, bad := range []string{"${env.HOME}", "${secrets.token}", "${host.path}"} {
+	for _, bad := range []string{"${env.HOME}", "${secrets.token}", "${host.path}", "${sources.members}"} {
 		if _, err := ParseBinding(bad); err == nil {
 			t.Fatalf("binding %q must be rejected (closed root set)", bad)
 		}
@@ -728,9 +733,9 @@ func TestSchemaConcurrencyDeclarations(t *testing.T) {
 		Params: map[string]ParamDef{"input": {Type: "string", Required: true}},
 		Steps:  []StepDef{{ID: "one", Use: "box", With: map[string]any{"input": "${params.input}"}}},
 	}
+	addSourceStep(cfg)
 	wf := cfg.Workflows["flow"]
-	wf.Sources = map[string]SourceDef{"feed": {Command: "./list"}}
-	wf.Steps = append(wf.Steps, StepDef{ID: "fan", Generate: &GenerateDef{Source: "feed", Workflow: "per", With: map[string]any{"input": "${item.id}"}, MaxParallel: 3}})
+	wf.Steps = append(wf.Steps, StepDef{ID: "fan", Generate: &GenerateDef{Source: "${steps.list.items}", Workflow: "per", With: map[string]any{"input": "${item.id}"}, MaxParallel: 3}})
 	cfg.Workflows["flow"] = wf
 	if err := Validate(cfg, nil); err != nil {
 		t.Fatalf("valid concurrency declarations rejected: %v", err)
@@ -765,7 +770,7 @@ func TestSchemaConcurrencyDeclarations(t *testing.T) {
 	}{
 		{"unknown lane", func(c *Config) { b := c.Templates["box"]; b.Lane = "ghost"; c.Templates["box"] = b }, `templates.box.lane: unknown lane "ghost"`},
 		{"lane below 1", func(c *Config) { c.Lanes["landing"] = 0 }, "lanes.landing: must be >= 1"},
-		{"negative max_parallel", func(c *Config) { c.Workflows["flow"].Steps[1].Generate.MaxParallel = -1 }, "workflows.flow.steps[1].generate.max_parallel: must be >= 1"},
+		{"negative max_parallel", func(c *Config) { c.Workflows["flow"].Steps[2].Generate.MaxParallel = -1 }, "workflows.flow.steps[2].generate.max_parallel: must be >= 1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := minimalConfig()
@@ -774,9 +779,9 @@ func TestSchemaConcurrencyDeclarations(t *testing.T) {
 			b.Lane = "landing"
 			c.Templates["box"] = b
 			c.Workflows["per"] = cfg.Workflows["per"]
+			addSourceStep(c)
 			w := c.Workflows["flow"]
-			w.Sources = map[string]SourceDef{"feed": {Command: "./list"}}
-			w.Steps = append(w.Steps, StepDef{ID: "fan", Generate: &GenerateDef{Source: "feed", Workflow: "per", With: map[string]any{"input": "${item.id}"}}})
+			w.Steps = append(w.Steps, StepDef{ID: "fan", Generate: &GenerateDef{Source: "${steps.list.items}", Workflow: "per", With: map[string]any{"input": "${item.id}"}}})
 			c.Workflows["flow"] = w
 			tt.mutate(c)
 			wantErrContaining(t, Validate(c, nil), tt.wantErr)
@@ -799,52 +804,43 @@ func TestSchemaConcurrencyDeclarations(t *testing.T) {
 	}
 }
 
-// Verifies 6fc8922b8a41: a loop's expect names a declared source and reaches
-// the IR's loop table; an unknown source is a violation; HashIRCapFree is
-// equal across caps and different across any other change; an IR without
-// expectations carries no loop table.
-func TestSchemaLoopExpectAndCapFreeHash(t *testing.T) {
-	withLoop := func(max int, expect string) *Config {
+// Verifies 7e0c982752d4: HashIRCapFree is equal across caps and different
+// across any other change, while the full hash moves with the cap.
+func TestSchemaCapFreeHash(t *testing.T) {
+	withLoop := func(max int) *Config {
 		c := minimalConfig()
 		wf := c.Workflows["flow"]
-		wf.Sources = map[string]SourceDef{"todo": {Command: "./count", Args: []string{"--subject", "${params.subject}"}}}
-		wf.Steps = append(wf.Steps, StepDef{ID: "cycle", Loop: &LoopDef{Max: max, Until: "true", Expect: expect, Steps: []StepDef{
+		wf.Steps = append(wf.Steps, StepDef{ID: "cycle", Loop: &LoopDef{Max: max, Until: "true", Steps: []StepDef{
 			{ID: "inner", Use: "box", With: map[string]any{"input": "x"}},
 		}}})
 		c.Workflows["flow"] = wf
 		return c
 	}
-	cfg := withLoop(3, "todo")
-	if err := Validate(cfg, nil); err != nil {
-		t.Fatalf("valid expect rejected: %v", err)
-	}
-	ir, err := Desugar(cfg, "flow")
+	h3, err := HashIRCapFree(withLoop(3), "flow")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ir.Loops) != 1 || ir.Loops[0].ID != "flow/cycle" || ir.Loops[0].Max != 3 || ir.Loops[0].Command != "./count" || len(ir.Loops[0].Args) != 2 {
-		t.Errorf("loop table = %+v", ir.Loops)
-	}
-	wantErrContaining(t, Validate(withLoop(3, "ghost"), nil), `workflows.flow.steps[1].loop.expect: unknown source "ghost"`)
-
-	h3, err := HashIRCapFree(withLoop(3, "todo"), "flow")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h5, err := HashIRCapFree(withLoop(5, "todo"), "flow")
+	h5, err := HashIRCapFree(withLoop(5), "flow")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if h3 != h5 {
 		t.Error("cap-free hash must not change with the cap")
 	}
-	full3, _ := HashIR(ir)
-	ir5, _ := Desugar(withLoop(5, "todo"), "flow")
+	ir3, err := Desugar(withLoop(3), "flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ir5, err := Desugar(withLoop(5), "flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full3, _ := HashIR(ir3)
 	full5, _ := HashIR(ir5)
 	if full3 == full5 {
 		t.Error("the full hash must change with the cap (the cap-free key exists for a reason)")
 	}
-	changed := withLoop(3, "todo")
+	changed := withLoop(3)
 	changed.Workflows["flow"].Steps[1].Loop.Steps[0].ID = "other"
 	hc, err := HashIRCapFree(changed, "flow")
 	if err != nil {
@@ -852,10 +848,5 @@ func TestSchemaLoopExpectAndCapFreeHash(t *testing.T) {
 	}
 	if hc == h3 {
 		t.Error("a changed body step must change the cap-free hash")
-	}
-	plain, _ := Desugar(withLoop(3, ""), "flow")
-	raw, _ := EncodeIR(plain)
-	if strings.Contains(string(raw), `"loops"`) {
-		t.Error("an IR without expectations must carry no loop table")
 	}
 }

@@ -118,8 +118,14 @@ func TestGoldenDesugarEpic(t *testing.T) {
 	if gen.Kind != KindGenerate || gen.Sub != nil {
 		t.Fatalf("generate keeps its target by reference, never inlined: %+v", gen)
 	}
-	if gen.Gen.Workflow != "task" || gen.Gen.Source != "members" {
+	if gen.Gen.Workflow != "task" || gen.Gen.Source != "members.items" {
 		t.Fatalf("generate payload: %+v", gen.Gen)
+	}
+	if !hasEdge(ir, Edge{From: "epic/members", FromPort: "items", To: "epic/tasks", ToPort: GenSourcePort}) {
+		t.Fatalf("the generate's items arrive on a data edge from members.items: %+v", ir.Edges)
+	}
+	if !nodeByID(t, ir, "epic/members").Rerun || gen.Rerun {
+		t.Fatal("exactly the source step is marked rerun")
 	}
 	if b := gen.Gen.Bindings["item"]; b.Kind != BindItem || b.Field != "id" {
 		t.Fatalf("item binding template: %+v", gen.Gen.Bindings)

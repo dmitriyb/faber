@@ -9,11 +9,11 @@ PROJECT                              | RUNS   this config   LIVE 1
                                      |   20260902-170408-d0feb66b FAILED
   PREFLIGHT    status       detail   |
   config       ok           valid    |
-  images       not checked  4 of 4   |
+  images       not checked  5 of 5   |
   keys         MISSING      3 of 3 r |
     implementer key file not found   |
     +2 more                          |
-  hooks        MISSING      5 slots  |
+  hooks        MISSING      7 slots  |
     fix/context ./hooks/fetch-change |
 --------------------------------------------------------------------------------
 SELECTED   20260915-180538-4fc8c4f3   task   started 2026-09-02 19:29   LIVE

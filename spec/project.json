@@ -14,7 +14,7 @@
       "id": "885a56cfa694",
       "type": "functional",
       "title": "Desugared acyclic IR",
-      "description": "The YAML frontend compiles to a JSON IR: a uniform acyclic graph of node kinds agent (run a box), sub-workflow (compose), and generate (expand a named sub-workflow over a data-source's items). Bounded loops (until/max) are frontend sugar unrolled into linear conditional chains; the executed IR is always a pure DAG with no Loop op.",
+      "description": "The YAML frontend compiles to a JSON IR: a uniform acyclic graph of node kinds agent (run a box), sub-workflow (compose), and generate (expand a named sub-workflow over the items an upstream step outputs). Bounded loops (until/max) are frontend sugar unrolled into linear conditional chains; the executed IR is always a pure DAG with no Loop op.",
       "priority": 1,
       "depends_on": ["4267f6b0c531"]
     },
@@ -45,7 +45,7 @@
       "id": "296f9fba2c0f",
       "type": "functional",
       "title": "Host-side DAG execution",
-      "description": "Faber coordinates the workflow DAG host-side: topological, parallel, CEL-conditional execution of the IR, including run-time generate expansion over items emitted by a user data-source command. The box/host boundary is the role-identity boundary: anything crossing a signing identity is a separate host-side step.",
+      "description": "Faber coordinates the workflow DAG host-side: topological, parallel, CEL-conditional execution of the IR, including run-time generate expansion over the items an upstream box step outputs. The box/host boundary is the role-identity boundary: anything crossing a signing identity is a separate host-side step.",
       "priority": 1,
       "depends_on": ["885a56cfa694", "84225a4ae7ed"]
     },
@@ -83,7 +83,7 @@
       "id": "eb9f40119b1b",
       "type": "functional",
       "title": "Reference workflows acceptance",
-      "description": "The reference orchestrator.yaml is the completeness test: a task workflow (implement -> loop{until verdict == approved, max N}{review; fix when not approved}) and an epic workflow (generate: task over a data-source's items; merge after). The dogfooded shell harness must translate into this pure config with domain specifics reduced to opaque scripts and a data-source command emitting items with ids and deps.",
+      "description": "The reference orchestrator.yaml is the completeness test: a task workflow (implement -> loop{until verdict == approved, max N}{review; fix when not approved}) and an epic workflow (generate: task over the items a members step outputs; merge after). The dogfooded shell harness must translate into this pure config with domain specifics reduced to opaque scripts, one of them computing, in a box step, the items with ids and deps.",
       "priority": 1,
       "depends_on": ["299d74b42425", "296f9fba2c0f"]
     },
@@ -91,7 +91,7 @@
       "id": "78296a64cc3c",
       "type": "non_functional",
       "title": "Mechanism, not policy",
-      "description": "Faber never learns a domain word: no issue tracker, no gate-service name, no spec tool. Every opinionated behavior enters through config seams: opaque script paths, typed params, data-source commands, and companion services on a named docker network that faber attaches to and otherwise treats as opaque.",
+      "description": "Faber never learns a domain word: no issue tracker, no gate-service name, no spec tool. Every opinionated behavior enters through config seams: opaque script paths, typed params, and companion services on a named docker network that faber attaches to and otherwise treats as opaque.",
       "priority": 2
     },
     {
@@ -126,7 +126,7 @@
       "id": "22b7aed35041",
       "type": "functional",
       "title": "Live observability",
-      "description": "An operator can see where a run is while it is alive — the running step and since when, whether it is slow against its history, what a ready step waits on, what the box printed, where loops stand against their caps and expectations — from a terminal view that reads only the run store, the reporter, and the IR, shows nothing the CLI cannot show, does nothing the CLI cannot do, and inherits the terminal's theme.",
+      "description": "An operator can see where a run is while it is alive — the running step and since when, whether it is slow against its history, what a ready step waits on, what the box printed, where loops stand against their caps — from a terminal view that reads only the run store, the reporter, and the IR, shows nothing the CLI cannot show, does nothing the CLI cannot do, and inherits the terminal's theme.",
       "priority": 3
     }
   ],
@@ -176,7 +176,7 @@
       "id": "ac15b2db7263",
       "name": "pipeline",
       "path": "pipeline",
-      "description": "The IR executor: topological parallel scheduling, CEL condition evaluation, run-time generate expansion over data-source items, failure propagation, and run reporting.",
+      "description": "The IR executor: topological parallel scheduling, CEL condition evaluation, run-time generate expansion over a step output's items, failure propagation, and run reporting.",
       "requires_module": ["51be984560a5", "38eac7b92e62", "6c710a720719", "03dc0699260f"]
     },
     {

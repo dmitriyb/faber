@@ -426,8 +426,8 @@ func TestCLIBuildDispatch(t *testing.T) {
 	t.Run("builds every template, or one with --template", func(t *testing.T) {
 		b := &fakeBuilder{}
 		code, _, stderr := runCLI(t, Deps{Builder: b}, "build", "--config", "testdata/reference.yaml")
-		if code != 0 || len(b.built) != 4 {
-			t.Fatalf("want 4 templates built, got %v (%d): %s", b.built, code, stderr)
+		if code != 0 || len(b.built) != 5 {
+			t.Fatalf("want 5 templates built, got %v (%d): %s", b.built, code, stderr)
 		}
 		b = &fakeBuilder{}
 		code, _, _ = runCLI(t, Deps{Builder: b}, "build", "--config", "testdata/reference.yaml", "--template", "review")

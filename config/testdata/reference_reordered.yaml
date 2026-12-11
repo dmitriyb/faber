@@ -2,10 +2,6 @@
 # and different comments — the desugared IR must be byte-identical.
 workflows:
   epic:
-    sources:
-      members:
-        args: ["${params.group}"]
-        command: ./hooks/list-members
     params:
       group: {required: true, type: string}
       repo: {required: true, type: string}
@@ -13,8 +9,11 @@ workflows:
       - generate:
           workflow: task
           with: {item: "${item.id}", repo: "${params.repo}"}
-          source: members
+          source: "${steps.members.items}"
         id: tasks
+      - with: {group: "${params.group}"}
+        use: list-members
+        id: members
 
   task:
     steps:
@@ -44,6 +43,24 @@ workflows:
       repo: {required: true, type: string}
 
 templates:
+  list-members:
+    output:
+      items: {required: true, type: object}
+    inputs:
+      group: {required: true, type: string}
+    hooks:
+      postlude: ./hooks/emit-members
+      prelude: ./hooks/list-members
+    agent_optional: true
+    effort: low
+    model: agent-model
+    skill: list-members
+    run:
+      identity: reviewer
+      env: {FABER_AGENT_CLI: agent-cli}
+    build:
+      packages: [git, openssh, jq]
+
   merge:
     inputs:
       pr:   {type: int,    required: true}

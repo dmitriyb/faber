@@ -5,17 +5,16 @@ import (
 	"strings"
 )
 
-// RefRoot is one of the four legal interpolation roots. Nothing else
+// RefRoot is one of the three legal interpolation roots. Nothing else
 // interpolates: no environment access, no host filesystem access, no arbitrary
 // expression in a binding.
 type RefRoot string
 
 // The closed set of reference roots.
 const (
-	RootParams  RefRoot = "params"
-	RootSteps   RefRoot = "steps"
-	RootItem    RefRoot = "item"
-	RootSources RefRoot = "sources"
+	RootParams RefRoot = "params"
+	RootSteps  RefRoot = "steps"
+	RootItem   RefRoot = "item"
 )
 
 // Ref is one parsed ${...} reference. For RootSteps, Name is the step id and
@@ -69,6 +68,19 @@ func ParseBinding(v any) (Binding, error) {
 	return Binding{IsRef: true, Ref: ref}, nil
 }
 
+// ParseGenerateSource parses a generate's source: exactly one
+// ${steps.<id>.<field>} reference, nothing else.
+func ParseGenerateSource(s string) (Ref, error) {
+	b, err := ParseBinding(s)
+	if err == nil && (!b.IsRef || b.Ref.Root != RootSteps) {
+		err = fmt.Errorf("value %q is not a steps reference", s)
+	}
+	if err != nil {
+		return Ref{}, fmt.Errorf("must be exactly one ${steps.<id>.<field>} reference naming the step that outputs the items: %v", err)
+	}
+	return b.Ref, nil
+}
+
 // rejectNestedRefs walks a compound literal value and rejects any nested
 // string containing "${": references do not interpolate inside object or list
 // literals, and silently treating one as literal text would mask the typo.
@@ -110,7 +122,7 @@ func ParseRef(s string) (Ref, error) {
 		}
 	}
 	switch RefRoot(parts[0]) {
-	case RootParams, RootItem, RootSources:
+	case RootParams, RootItem:
 		if len(parts) != 2 {
 			return Ref{}, fmt.Errorf("reference %q: %s references take exactly one segment (%s.name)", s, parts[0], parts[0])
 		}
@@ -121,6 +133,6 @@ func ParseRef(s string) (Ref, error) {
 		}
 		return Ref{Root: RootSteps, Name: parts[1], Field: parts[2]}, nil
 	default:
-		return Ref{}, fmt.Errorf("reference %q: unknown root %q (legal roots: params, steps, item, sources)", s, parts[0])
+		return Ref{}, fmt.Errorf("reference %q: unknown root %q (legal roots: params, steps, item)", s, parts[0])
 	}
 }

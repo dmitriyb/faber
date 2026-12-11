@@ -14,7 +14,7 @@ StepRunner and a recording HookRunner unless a real container is stated;
 - A recording `on_failure` script that dumps its env and stdin to a file, with
   a switchable exit code.
 - A small three-step diamond graph (a → b, a → c, b+c → d) and a generate
-  fixture whose data source emits three items with one dependency.
+  fixture whose source step outputs three items with one dependency.
 - Golden journal files for replay tests.
 
 ## Scenarios
@@ -66,8 +66,9 @@ StepRunner and a recording HookRunner unless a real container is stated;
     journal.
 12. **Failed generate item is ordinary.** One of three items fails: its record
     and its dependents' skips are normal journal entries; siblings complete.
-    Resume re-invokes the data source, skips the completed instances by hash,
-    and re-runs only the failed item's subgraph.
+    Resume re-runs the source step (never a journal hit), skips the completed
+    instances by hash, and re-runs only the failed item's subgraph; an item
+    the source step no longer outputs gets no instance.
 13. **Loop exhaustion record.** A selector settling failed after max
     iterations journals a normal failure record with reason `loop-exhausted`;
     resume treats it like any failed step (re-enters the loop chain, does not

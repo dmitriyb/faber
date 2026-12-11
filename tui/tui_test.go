@@ -434,7 +434,7 @@ func TestHomeShowsMissingTagHash(t *testing.T) {
 	m := newApp(Options{Store: store, Now: func() time.Time { return fixed }, Images: fakeProbe{}}, config.UIOptions{ConfigPath: abs})
 	m.refresh(context.Background())
 	frame := m.render(221, 51).plain()
-	if !strings.Contains(frame, "images       MISSING      4 of 4   faber build") || !strings.Contains(frame, "fix                 faber build   20be39bb9bb7") || !strings.Contains(frame, "+2 more") {
+	if !strings.Contains(frame, "images       MISSING      5 of 5   faber build") || !strings.Contains(frame, "fix                 faber build   20be39bb9bb7") || !strings.Contains(frame, "+3 more") {
 		t.Errorf("missing images: expected the count and a row per image with its tag hash:\n%s", frame)
 	}
 }
@@ -464,14 +464,14 @@ func TestPreflight(t *testing.T) {
 	if len(pf.Roles) != 3 || pf.Roles[0].State != "MISSING" || pf.Roles[0].Fix != "key file not found" {
 		t.Errorf("path-form roles without files: %+v", pf.Roles)
 	}
-	if pf.Templates != 4 || len(pf.Slots) != 5 || pf.Slots[0].Name != "fix" || pf.Slots[0].Detail != "context" || pf.Slots[0].Fix != "./hooks/fetch-change" {
+	if pf.Templates != 5 || len(pf.Slots) != 7 || pf.Slots[0].Name != "fix" || pf.Slots[0].Detail != "context" || pf.Slots[0].Fix != "./hooks/fetch-change" {
 		t.Errorf("slots without files: %d templates, %+v", pf.Templates, pf.Slots)
 	}
 	if pf.Resolver.State != "MISSING" || pf.Resolver.Detail != "./hooks/get-token" {
 		t.Errorf("resolver: %+v", pf.Resolver)
 	}
 	frame := m.render(221, 51).plain()
-	for _, want := range []string{"PREFLIGHT    status       detail", "config       ok           valid", "keys         MISSING      3 of 3 roles", "implementer         key file not found", "merger              key file not found", "+1 more", "hooks        MISSING      5 slots in 3 templates", "fix/context         ./hooks/fetch-change missing", "+3 more", "credentials  MISSING      resolver missing, 1 service", "resolver            ./hooks/get-token missing"} {
+	for _, want := range []string{"PREFLIGHT    status       detail", "config       ok           valid", "keys         MISSING      3 of 3 roles", "implementer         key file not found", "merger              key file not found", "+1 more", "hooks        MISSING      7 slots in 4 templates", "fix/context         ./hooks/fetch-change missing", "+5 more", "credentials  MISSING      resolver missing, 1 service", "resolver            ./hooks/get-token missing"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("Home lacks %q:\n%s", want, frame)
 		}
@@ -486,7 +486,7 @@ func TestPreflight(t *testing.T) {
 	if err := os.WriteFile(cfg, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"hooks/gather-context", "hooks/claim-item", "hooks/release-item", "hooks/fetch-change", "hooks/get-token", "keys/reviewer"} {
+	for _, f := range []string{"hooks/gather-context", "hooks/claim-item", "hooks/release-item", "hooks/fetch-change", "hooks/list-members", "hooks/emit-members", "hooks/get-token", "keys/reviewer"} {
 		os.MkdirAll(filepath.Join(dir, filepath.Dir(f)), 0o755)
 		if err := os.WriteFile(filepath.Join(dir, f), []byte("#!/bin/sh\n"), 0o755); err != nil {
 			t.Fatal(err)
@@ -515,14 +515,14 @@ func TestPreflight(t *testing.T) {
 	if got["auditor"].State != "unused" {
 		t.Errorf("a role no template names: %+v", got["auditor"])
 	}
-	if len(m2.project.Preflight.Slots) != 0 || m2.project.Preflight.Templates != 4 {
+	if len(m2.project.Preflight.Slots) != 0 || m2.project.Preflight.Templates != 5 {
 		t.Errorf("templates with their files: %+v", m2.project.Preflight)
 	}
 	if m2.project.Preflight.Resolver.State != "ok" {
 		t.Errorf("resolver with its file: %+v", m2.project.Preflight.Resolver)
 	}
 	frame = m2.render(221, 51).plain()
-	for _, want := range []string{"keys         MISSING      1 of 4 roles, 1 unused", "merger              not in the registry", "hooks        ok           4 templates", "credentials  ok           resolver ./hooks/get-token, 1 service"} {
+	for _, want := range []string{"keys         MISSING      1 of 4 roles, 1 unused", "merger              not in the registry", "hooks        ok           5 templates", "credentials  ok           resolver ./hooks/get-token, 1 service"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("Home lacks %q:\n%s", want, frame)
 		}
@@ -1135,8 +1135,8 @@ func TestRunsTablePinsLiveAndScrolls(t *testing.T) {
 }
 
 // Verifies 1d5d7c4db2fe: NEEDS lists the images of this workflow's
-// templates, not the config's — task runs implement, epic implement-next —
-// each with the probe's verdict and the fix.
+// templates, not the config's — task runs implement, epic also the source
+// step's list-members — each with the probe's verdict and the fix.
 func TestNeedsListsTheWorkflowsImages(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
@@ -1158,7 +1158,7 @@ func TestNeedsListsTheWorkflowsImages(t *testing.T) {
 	for _, it := range images.Items {
 		names[it.Who] = true
 	}
-	if !strings.Contains(frame, "images       MISSING") || !names["implement"] || !names["merge"] {
+	if !strings.Contains(frame, "images       MISSING") || !names["implement"] || !names["merge"] || !names["list-members"] {
 		t.Errorf("epic NEEDS lacks its templates' images (%v):\n%s", names, frame)
 	}
 }

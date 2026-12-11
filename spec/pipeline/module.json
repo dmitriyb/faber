@@ -1,6 +1,6 @@
 {
   "name": "pipeline",
-  "description": "The IR executor: topological parallel scheduling over the desugared DAG, CEL condition evaluation on unrolled conditional chains, run-time generate expansion over user data-source items, failure propagation with skip semantics, and run reporting. The module that runs the reference workflows.",
+  "description": "The IR executor: topological parallel scheduling over the desugared DAG, CEL condition evaluation on unrolled conditional chains, run-time generate expansion over the items a box step outputs, failure propagation with skip semantics, and run reporting. The module that runs the reference workflows.",
   "requirements": [
     {
       "id": "8879dc1597d6",
@@ -21,7 +21,7 @@
       "preq_id": "296f9fba2c0f",
       "type": "functional",
       "title": "Generate expansion",
-      "description": "A generate node invokes its declared data-source command (opaque user command emitting {items: [{id, deps, ...}]}), validates the item shape, and instantiates the named sub-workflow once per item — item fields bound into the instance's params, inter-instance edges derived from each item's deps (edges to items outside the set are ignored). Expansion happens at run time; the expanded subgraph joins the running DAG."
+      "description": "A generate node reads its items from one upstream box step's output field (generate.source: ${steps.<id>.<field>}, a data edge into the node's @source port; the field's value is {items: [{id, deps, ...}]}), validates the item shape, and instantiates the named sub-workflow once per item — item fields bound into the instance's params, inter-instance edges derived from each item's deps (edges to items outside the set are ignored). Other ${steps.*} values of the generate's with: bind the instances' params from their edges. A source that did not settle ok skips the generate. Expansion happens at run time; the expanded subgraph joins the running DAG."
     },
     {
       "id": "a0f44481f57b",
@@ -42,14 +42,14 @@
       "preq_id": "eb9f40119b1b",
       "type": "functional",
       "title": "Reference workflow execution",
-      "description": "The executor runs the reference orchestrator.yaml end-to-end: the task workflow's unrolled review/fix chain settles on the approval condition and its merge step runs only when approved, and the epic workflow's generate node fans out task sub-workflows over the data-source items with dependency-respecting order, each instance settling through its own merge."
+      "description": "The executor runs the reference orchestrator.yaml end-to-end: the task workflow's unrolled review/fix chain settles on the approval condition and its merge step runs only when approved, and the epic workflow's generate node fans out task sub-workflows over the items its members step outputs with dependency-respecting order, each instance settling through its own merge."
     },
     {
       "id": "175c2f02a73d",
       "preq_id": "296f9fba2c0f",
       "type": "functional",
       "title": "Deferred: generate edge cases",
-      "description": "Backlog (design edge case 2): generate with an empty item set (no-op vs error, policy flag), malformed data-source output (validation error contract), and dependency cascade policy when one item's sub-workflow fails (skip dependents only vs abort the fan-out). First pass: empty set is a no-op, malformed output fails the generate node, cascade follows standard skip semantics."
+      "description": "Backlog (design edge case 2): generate with an empty item set (no-op vs error, policy flag), malformed source output (validation error contract), and dependency cascade policy when one item's sub-workflow fails (skip dependents only vs abort the fan-out). First pass: empty set is a no-op, malformed output fails the generate node, cascade follows standard skip semantics."
     },
     {
       "id": "f8da2202d321",
@@ -57,13 +57,6 @@
       "type": "functional",
       "title": "Concurrency bounds",
       "description": "Beside the run-wide --max-parallel semaphore the scheduler honours two declared bounds: a generate's max_parallel (at most N of that generate's instances hold a box slot at once, one pool per generate node) and lanes (IR-declared name -> max; every box of a template that names a lane holds one of its slots). All three are granted together in deterministic id order before a launch and released together at settlement or defer; a held node steps aside without blocking the nodes behind it. The first time a ready node is held it emits step-waiting with the reason (slot n of m, generate <id> n of m, lane <name> n of m), once per distinct reason."
-    },
-    {
-      "id": "54c79a3cbcba",
-      "preq_id": "296f9fba2c0f",
-      "type": "functional",
-      "title": "Boundary stop",
-      "description": "For every loop with an expectation the scheduler runs the expect command host-side at the loop's entry — before its first iteration's first node dispatches, after the node's own condition so an iteration the loop no longer needs costs no call — and again at every iteration boundary. A count over the cap pauses the run (nothing further dispatches, in-flight steps settle and journal, run-end paused, exit 4) with the detail '<loop>: expected N, cap M; raise the cap and resume'; a failing or malformed command fails the triggering node with the source-contract reason; otherwise the count is emitted as loop-expected and dispatch continues. Never a prompt: runs are unattended."
     },
     {
       "id": "93d829b3f3d3",
@@ -98,9 +91,9 @@
     {
       "id": "d7f1415da14a",
       "name": "Scheduler",
-      "description": "Readiness-driven parallel execution over the IR: in-degree tracking, deterministic ready queue, goroutine-per-step with a semaphore cap, terminal-state accounting, failure and halt propagation via dependent traversal, defer(until) re-queueing, and the cooperative pause gate (the durable marker probed at scheduling points; drain-and-settle, then a paused run-end). Consults the journal for resume skips and the meter for admission. Owns the host-side run-prep seam that assembles each infra.ContainerSpec (the skills leg, the hooks and faber-box are image content; nothing is staged per attempt), and the demuxer on each attempt's container stdout that writes the box's frames (events as they are written, the result directory and the session transcripts at step end) into <attempt>/result and <attempt>/sessions under containment and byte bounds, a violation surfacing as box-vanished; when the per-run sessions toggle is on and the template's invocation profile names a session_dir, FABER_SESSIONS_DIR tells the box what to ship; the same seam gives interactive re-entry its session as a stream (the handoff and, with a profile resume_argv and a saved session, the transcript sent into the held box over exec; the profile's resume_argv or the bare shell as the operator's entry, no host mount). Grants, beside the global semaphore, each generate's instance pool and the declared lanes in one id-ordered pass, announcing a hold once per reason. Emits the typed progress stream (started per attempt, settled, deferred, waiting, expanded, paused, run-ended) to the executor's event sink, journals a start record at every box attempt, and points each attempt's ContainerSpec.Output at the durable output.log (the container's stderr) and its Stdout at the demuxer.",
+      "description": "Readiness-driven parallel execution over the IR: in-degree tracking, deterministic ready queue, goroutine-per-step with a semaphore cap, terminal-state accounting, failure and halt propagation via dependent traversal, defer(until) re-queueing, and the cooperative pause gate (the durable marker probed at scheduling points; drain-and-settle, then a paused run-end). Consults the journal for resume skips (never for a node the IR marks rerun) and the meter for admission. Reads a generate node's inbound data edges (the @source items document and step-bound instance params) before expansion. Owns the host-side run-prep seam that assembles each infra.ContainerSpec (the skills leg, the hooks and faber-box are image content; nothing is staged per attempt), and the demuxer on each attempt's container stdout that writes the box's frames (events as they are written, the result directory and the session transcripts at step end) into <attempt>/result and <attempt>/sessions under containment and byte bounds, a violation surfacing as box-vanished; when the per-run sessions toggle is on and the template's invocation profile names a session_dir, FABER_SESSIONS_DIR tells the box what to ship; the same seam gives interactive re-entry its session as a stream (the handoff and, with a profile resume_argv and a saved session, the transcript sent into the held box over exec; the profile's resume_argv or the bare shell as the operator's entry, no host mount). Grants, beside the global semaphore, each generate's instance pool and the declared lanes in one id-ordered pass, announcing a hold once per reason. Emits the typed progress stream (started per attempt, settled, deferred, waiting, expanded, paused, run-ended) to the executor's event sink, journals a start record at every box attempt, and points each attempt's ContainerSpec.Output at the durable output.log (the container's stderr) and its Stdout at the demuxer.",
       "content": "arch_scheduler.md",
-      "implements": ["8879dc1597d6", "a0f44481f57b", "ae796d2a1503", "93d829b3f3d3", "8964ddc94332", "f8da2202d321", "54c79a3cbcba"],
+      "implements": ["8879dc1597d6", "a0f44481f57b", "ae796d2a1503", "93d829b3f3d3", "8964ddc94332", "f8da2202d321"],
       "uses": ["072cf2b54377", "b3b271a87136"]
     },
     {
@@ -113,7 +106,7 @@
     {
       "id": "b3b271a87136",
       "name": "GenerateExpander",
-      "description": "Run-time fan-out: invokes the data-source command, validates the items contract, instantiates the named sub-workflow per item with param binding and deps-derived edges, and splices the expansion into the running DAG. Owns the deferred empty-set/malformed-source/cascade policies.",
+      "description": "Run-time fan-out: reads the items from the source step's settled output field, validates the items contract, instantiates the named sub-workflow per item with param binding and deps-derived edges, and splices the expansion into the running DAG. Owns the deferred empty-set/malformed-source/cascade policies.",
       "content": "arch_generate_expander.md",
       "implements": ["7c30f5aac83f", "ae796d2a1503", "175c2f02a73d"]
     },
