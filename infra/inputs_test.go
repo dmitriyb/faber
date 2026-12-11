@@ -305,14 +305,108 @@ func TestSkillsFollowSymlinkedRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, _ := b.ImageTag("review", build, ImageInputs{Skills: &config.ResolvedSkills{Root: t.TempDir()}})
-	if viaLink != viaReal || viaLink == empty {
-		t.Fatalf("symlinked root: link %s real %s empty %s", viaLink, viaReal, empty)
+	other, err := b.ImageTag("review", build, ImageInputs{Skills: &config.ResolvedSkills{Root: writeSkill(t, t.TempDir(), map[string]string{"a/SKILL.md": "B"})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if viaLink != viaReal || viaLink == other {
+		t.Fatalf("symlinked root: link %s real %s other %s", viaLink, viaReal, other)
 	}
 	files, err := readTree(filepath.Join(link, "a"), "a")
 	if err != nil || len(files) != 1 || files[0].rel != "a/SKILL.md" {
 		t.Fatalf("named source through a link: %+v %v", files, err)
 	}
+}
+
+// Verifies 0acac696dcf1 (test_infra scenario 3, symlinked SKILL.md).
+func TestSkillsSymlinkedFilesBake(t *testing.T) {
+	targets := t.TempDir()
+	md := filepath.Join(targets, "SKILL.md")
+	run := filepath.Join(targets, "run.sh")
+	must(t, os.WriteFile(md, []byte("A"), 0o644))
+	must(t, os.WriteFile(run, []byte("#!/bin/sh\n"), 0o755))
+	linked := t.TempDir()
+	if err := os.Symlink(md, filepath.Join(linked, "SKILL.md")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	must(t, os.Symlink(run, filepath.Join(linked, "run.sh")))
+	regular := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(regular, "SKILL.md"), []byte("A"), 0o644))
+	must(t, os.WriteFile(filepath.Join(regular, "run.sh"), []byte("#!/bin/sh\n"), 0o755))
+
+	b := NewImageBuilder(&fakeDocker{}, &fakeNix{}, testPin(), "", testBox(t), testLogger())
+	build := config.BuildDef{Packages: []string{"git"}}
+	leg := func(dir string) ImageInputs {
+		return ImageInputs{Skills: &config.ResolvedSkills{Sources: []config.SkillSource{{Name: "a", Dir: dir}}}}
+	}
+	tag := func(dir string) string {
+		t.Helper()
+		got, err := b.ImageTag("review", build, leg(dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	viaLinks := tag(linked)
+	if viaLinks != tag(regular) {
+		t.Fatal("linked files tag differently from the same regular files")
+	}
+	in, err := b.readInputs("review", build, leg(linked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage := t.TempDir()
+	if err := stageInputs(stage, in); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(stage, "skills", "a", "SKILL.md"))
+	st, _ := os.Lstat(filepath.Join(stage, "skills", "a", "run.sh"))
+	if string(got) != "A" || st == nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("staged SKILL.md %q, run.sh %v; want the targets' bytes and mode", got, st)
+	}
+	must(t, os.WriteFile(md, []byte("A2"), 0o644))
+	if tag(linked) == viaLinks {
+		t.Fatal("a change to a link target's bytes did not move the tag")
+	}
+}
+
+// Verifies 0acac696dcf1 (test_infra scenario 3, skills refusals).
+func TestSkillsRefuseUnbakeableTrees(t *testing.T) {
+	b := NewImageBuilder(&fakeDocker{}, &fakeNix{}, testPin(), "", testBox(t), testLogger())
+	build := config.BuildDef{Packages: []string{"git"}}
+	want := func(in ImageInputs, parts ...string) {
+		t.Helper()
+		_, err := b.ImageTag("review", build, in)
+		if err == nil {
+			t.Fatalf("want a refusal containing %q", parts)
+		}
+		for _, p := range append([]string{"templates.review.skills"}, parts...) {
+			if !strings.Contains(err.Error(), p) {
+				t.Errorf("error %q lacks %q", err, p)
+			}
+		}
+	}
+	named := func(dir string) ImageInputs {
+		return ImageInputs{Skills: &config.ResolvedSkills{Sources: []config.SkillSource{{Name: "a", Dir: dir}}}}
+	}
+	dangling := writeSkill(t, t.TempDir(), map[string]string{"SKILL.md": "A"})
+	gone := filepath.Join(dangling, "notes.md")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "absent"), gone); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	want(named(dangling), `skill "a"`, gone, "symlink target unreadable")
+
+	toDir := writeSkill(t, t.TempDir(), map[string]string{"SKILL.md": "A"})
+	sub := filepath.Join(toDir, "refs")
+	must(t, os.Symlink(t.TempDir(), sub))
+	want(named(toDir), sub, "symlink to a non-regular file (directory)", "links to files, not to directories")
+
+	noSkill := writeSkill(t, t.TempDir(), map[string]string{"README.md": "x", "deep/SKILL.md": "too deep"})
+	want(named(noSkill), `skill "a"`, noSkill, "no SKILL.md")
+
+	flat := writeSkill(t, t.TempDir(), map[string]string{"SKILL.md": "not under a name", "a/b/SKILL.md": "too deep"})
+	want(ImageInputs{Skills: &config.ResolvedSkills{Root: flat}}, flat, "no <name>/SKILL.md")
+	want(ImageInputs{Skills: &config.ResolvedSkills{Root: t.TempDir()}}, "no <name>/SKILL.md")
 }
 
 // Verifies 0acac696dcf1: the staged skill file keeps the executable bit the
@@ -359,5 +453,12 @@ func TestHookInputErrorIsTyped(t *testing.T) {
 	var hook *HookInputError
 	if !errors.As(err, &hook) || hook.Template != "review" || hook.Slot != "prelude" || !errors.Is(err, config.ErrHookNotFound) {
 		t.Fatalf("want a typed hook error unwrapping to not found, got %v", err)
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,22 +1,22 @@
 run   20260902-170408-d0feb66b   FAILED   task   it~ started 19:04   wall 15m00s
   now   nothing running   failed at review-cycle 2/3 > review   next: resume
 --------------------------------------------------------------------------------
-TIMELINE   whole run   +/- zoom          | STEP
+TIMELINE   review-cycle 2/3   +/- zoom   | STEP
 ---------------------------------------- | -------------------------------------
-                      19:04:08           |
-  > implement         ####               | implement
-  review-cycle@1 >       rrrrrfffff      |   status    ok
-  review-cycle@2 >                XXXX   |   attempt   1
+  in task             ------------====   |
+                      19:16:08           | review-cycle 2/3 > review
+  > review            ################   |   status    FAIL
+                                         |   reason    agent-failed
+  11s per column   letters: step initial |   attempt   1
                                          |   duration  3m00s
-  56s per column   letters: step initial |   outputs   branch=work/x  pr=17
                                          |
-                                         |   history   2 attempts   all runs of
-                                         |     p50     3m00s
+                                         |   history   1 attempt   all runs of t
+                                         |     p50     4m00s
                                          | OUTPUT   attempt 1   output.log
                                          | -------------------------------------
-                                         |   no output captured
-                                         |
-                                         |
+                                         | prelude: fetch-pr #17 ok
+                                         | agent: claude --print ... started
+                                         | agent: exit 1
                                          |
                                          |
                                          |

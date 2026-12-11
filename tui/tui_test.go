@@ -593,9 +593,9 @@ func TestTimelineCursorAndLetters(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
 	m := testModel(t, store)
+	m.follow = false
 	m.openRun("20260902-170408-d0feb66b")
 	m.view = "timeline"
-	m.follow = false
 	names := func() string {
 		var g []string
 		for _, r := range m.trows {
@@ -732,8 +732,8 @@ func TestTickDoesNotMoveCursors(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
 	m := testModel(t, store)
-	m.openRun("20260902-170408-d0feb66b")
 	m.follow = false
+	m.openRun("20260902-170408-d0feb66b")
 	m.view = "tree"
 	m.sel, m.fsel, m.tsel = 2, 1, 1
 	for i := 0; i < 5; i++ {

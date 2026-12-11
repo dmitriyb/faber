@@ -4,14 +4,14 @@ run   20260915-180538-4fc8c4f3   LIVE   task   item~ started 19:29   wall 20m00s
 STEPS                                    | STEP
 ---------------------------------------- | -------------------------------------
   step                        status     |
-  implement                   ok         | implement
-  review-cycle                absent     |   status    ok
-  merge                       absent     |   attempt   1
-                                         |   duration  16m00s   slow  past this
-                                         |   outputs   branch=work/y  pr=18
-                                         |
-                                         |   history   2 attempts   all runs of
-                                         |     p50     3m00s
+  implement                   ok         | review-cycle 1/3 > review
+  review-cycle                running    |   status    running
+    @1                        running    |   since     19:45:08   4m00s
+      review                  running    |
+    @2..@3                    absent     |   history   1 attempt   all runs of t
+  merge                       absent     |     p50     4m00s
+                                         |     p90     4m00s
+                                         |     p99     4m00s
                                          | OUTPUT   attempt 1   output.log
                                          | -------------------------------------
                                          |   no output captured

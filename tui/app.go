@@ -65,6 +65,7 @@ type model struct {
 	ooff     int      // OUTPUT lines kept back from the tail
 	scrolled string   // the step the offsets belong to; a new selection resets them
 	follow   bool
+	target   string // followTarget over the unfiltered tree, kept so the now line agrees under a filter
 	filter   string
 	open     map[string]bool
 	alerted  map[string]bool // ids already belled
@@ -180,6 +181,7 @@ func (m *model) timelineUp() {
 	if len(m.tpath) == 0 {
 		return
 	}
+	m.follow = false // a followed level would take the cursor straight back
 	m.tpath = m.tpath[:len(m.tpath)-1]
 	m.tsel = m.tback[len(m.tback)-1]
 	m.tback = m.tback[:len(m.tback)-1]
@@ -292,14 +294,17 @@ func (m *model) computeSelectedLines() {
 		m.selLines = []string{"  " + m.st.dim(err.Error())}
 		return
 	}
-	saved, savedRows := m.run, m.rows
+	saved, savedRows, savedTarget := m.run, m.rows, m.target
 	m.run = v
 	m.rows = treeRows(v, m.open, m.now())
+	m.target = followTarget(v, m.rows)
 	lines := []string{m.nowStrip(m.st)}
-	if last := m.lastSettled(); last != "" {
-		lines = append(lines, "  last  "+m.st.ident(crumb(last, v.Replay.Header.Workflow, v.Bounds))+"   "+m.st.status(m.stateOf(last)))
+	if _, ok := m.nowLine(m.st); ok {
+		if last := m.lastLine(m.st); last != "" {
+			lines = append(lines, last)
+		}
 	}
-	m.run, m.rows = saved, savedRows
+	m.run, m.rows, m.target = saved, savedRows, savedTarget
 	m.selLines = lines
 }
 
@@ -346,6 +351,13 @@ func (m *model) refresh(ctx context.Context) {
 }
 
 func (m *model) rebuildRows() {
+	all := treeRowsMode(m.run, m.open, m.now(), m.preview)
+	m.target = followTarget(m.run, all)
+	target := ""
+	if m.follow && !m.preview && m.target != "" {
+		target = m.target
+		m.followTimeline(target)
+	}
 	m.frows = flowRows(m.run, m.preview, m.now())
 	m.trows = timelineRows(m.run, m.tprefix(), m.now())
 	if m.tsel >= len(m.trows) {
@@ -364,7 +376,6 @@ func (m *model) rebuildRows() {
 			}
 		}
 	}
-	all := treeRowsMode(m.run, m.open, m.now(), m.preview)
 	if m.filter != "" {
 		var kept []row
 		for _, r := range all {
@@ -375,22 +386,17 @@ func (m *model) rebuildRows() {
 		all = kept
 	}
 	m.rows = all
-	if m.follow && !m.preview {
-		if idx := m.newestActive(); idx >= 0 {
-			m.sel = idx
-		}
-		for i, f := range m.frows {
-			if f.kind == "step" && f.status == "running" {
-				m.fsel = i
+	if target != "" {
+		for i, r := range m.rows {
+			if r.kind == "step" && r.id == target {
+				m.sel = i
 				break
 			}
 		}
-		if len(m.run.Running) > 0 {
-			running := m.run.Running[0].Step
-			for i, tr := range m.trows {
-				if tr.id == running || (tr.deeper && strings.HasPrefix(running, tr.id)) {
-					m.tsel = i
-				}
+		for i, f := range m.frows {
+			if f.kind == "step" && f.id == target {
+				m.fsel = i
+				break
 			}
 		}
 	}
@@ -403,23 +409,43 @@ func (m *model) rebuildRows() {
 	m.bells()
 }
 
-// newestActive is the row of the newest running step, or the first problem.
-func (m *model) newestActive() int {
-	best, idx := time.Time{}, -1
-	for i, r := range m.rows {
-		if r.status == "running" && r.since.After(best) {
-			best, idx = r.since, i
-		}
+func followTarget(v *RunView, rows []row) string {
+	if v.Live && len(v.Running) > 0 {
+		return v.Running[0].Step // Running is newest first
 	}
-	if idx >= 0 {
-		return idx
-	}
-	for i, r := range m.rows {
+	for _, r := range rows {
 		if r.kind == "step" && (r.status == "FAIL" || r.status == "HALT") {
-			return i
+			return r.id
 		}
 	}
-	return -1
+	return ""
+}
+
+func (m *model) followTimeline(target string) {
+	var path []string
+	var back []int
+	prefix := m.run.Replay.Header.Workflow + "/"
+	for {
+		next, rows := -1, timelineRows(m.run, prefix, m.now())
+		for i, tr := range rows {
+			if tr.id == target {
+				m.tpath, m.tback, m.tsel = path, back, i
+				return
+			}
+			if tr.deeper && strings.HasPrefix(target, tr.id) {
+				next = i
+			}
+		}
+		if next < 0 {
+			if len(path) > 0 {
+				m.tpath, m.tback, m.tsel = path[:len(path)-1], back[:len(back)-1], back[len(back)-1]
+			}
+			return
+		}
+		path = append(path, rows[next].id)
+		back = append(back, next)
+		prefix = rows[next].id
+	}
 }
 
 // bells rings once per newly seen problem: a FAIL or HALT step, a paused

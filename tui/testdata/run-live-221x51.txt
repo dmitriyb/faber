@@ -4,16 +4,16 @@ run   20260915-180538-4fc8c4f3   LIVE   task   item=I-1   repo=sandbox          
 STEPS                                                                                        | STEP
 -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------
   step                        status       duration                                          |
-  implement                   ok           16m00s                                            | implement
-  review-cycle                absent                                                         |   status    ok
-  merge                       absent                                                         |   attempt   1
-                                                                                             |   duration  16m00s   slow  past this step's p90
-                                                                                             |   outputs   branch=work/y  pr=18
+  implement                   ok           16m00s                                            | review-cycle 1/3 > review
+  review-cycle                running                0 of up to 3                            |   status    running
+    @1                        running                                                        |   since     19:45:08   4m00s
+      review                  running      4m00s                                             |
+    @2..@3                    absent                                                         |   history   1 attempt   all runs of task   h to switch
+  merge                       absent                                                         |     p50     4m00s
+                                                                                             |     p90     4m00s
+                                                                                             |     p99     4m00s
                                                                                              |
-                                                                                             |   history   2 attempts   all runs of task   h to switch
-                                                                                             |     p50     3m00s
-                                                                                             |     p90     3m00s
-                                                                                             |     p99     3m00s
+                                                                                             |
                                                                                              |
                                                                                              |
                                                                                              |

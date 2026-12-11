@@ -99,6 +99,7 @@ func (a *assembler) assemble(readPath string, isRoot bool, stack []string) error
 		a.result.Remote = cfg.Remote
 		a.result.Credentials = cfg.Credentials
 		a.result.Identities = cfg.Identities
+		a.result.Lanes = cfg.Lanes
 	} else if cfg.hasSubstrate() {
 		a.viols = append(a.viols, AssemblyViolation{
 			Path: readPath,
