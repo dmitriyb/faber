@@ -191,10 +191,13 @@ func flowRows(v *RunView, preview bool, now time.Time) []frow {
 		for _, it := range items {
 			if it.loop {
 				li := loops[it.id]
+				// it.id is the body's path from iteration 1; the journal's
+				// current iteration is keyed by the instance path
+				stateLoop := stateScope + strings.TrimPrefix(it.id, scope)
 				iter := 1
 				capText := "x" + strconv.Itoa(li.cap)
 				if !preview {
-					if n := current[it.id]; n > 0 {
+					if n := current[stateLoop]; n > 0 {
 						iter = n
 					}
 					capText = fmt.Sprintf("%d of up to %d", iter, li.cap)
@@ -203,7 +206,6 @@ func flowRows(v *RunView, preview bool, now time.Time) []frow {
 				if li.until != "" {
 					until = "until " + li.until
 				}
-				stateLoop := stateScope + strings.TrimPrefix(it.id, scope)
 				out = append(out, frow{kind: "open", depth: depth, id: stateLoop, name: leaf(it.id), cap: capText, guard: until})
 				body(it.id+"@1/", stateLoop+"@"+strconv.Itoa(iter)+"/", depth+1)
 				out = append(out, frow{kind: "close", depth: depth, id: stateLoop})

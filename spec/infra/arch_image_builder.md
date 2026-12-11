@@ -20,8 +20,10 @@ Every image is tagged `faber/<template>:<toolset-hash>`, where the toolset hash
 is derived from exactly the inputs that determine image content: the *resolved*
 nixpkgs pin revision, the sorted package list, the overlay file's content hash,
 the faber-box binary's bytes, each declared in-box hook's bytes (context, prelude,
-postlude — `on_failure` runs on the host and is not image content), every regular
-file of the skills tree (path, executable bit, bytes), and the image schema version.
+postlude — `on_failure` runs on the host and is not image content), every file
+of the skills tree (path, executable bit, bytes; a symlink read as the file it
+points to: the link's path, the target's bytes and executable bit), and the image
+schema version.
 The tag is computed without building, so:
 
 - `faber build` skips a template whose tag already exists in the daemon
@@ -86,8 +88,13 @@ imported by relative path, their bytes read once per tag or build so what the ta
 hashed is what the build imports. `faber build` refuses, before staging, a
 faber-box that is not a linux ELF for the image's architecture (a darwin build on
 a darwin host), a hook that fails the config module's hook-file check (absent,
-not regular, not executable, no `#!`), and a skills entry that is not a
-directory — each naming the template and the path. The faber-box binary comes
+not regular, not executable, no `#!`), a skills entry that is not a directory,
+a skills tree holding a link that dangles or points to anything but a regular
+file (or any other entry that is not a regular file), and a skills source with
+no `SKILL.md` — a named source holds `SKILL.md` at its root, an inline root at
+least one `<name>/SKILL.md` — each naming the template and the path. No file in
+a skills tree is skipped in silence: a tree that would bake empty is a refusal,
+never a build. The faber-box binary comes
 from host.json `box_bin` (default: next to the faber executable), which now means
 "the binary to bake", not "the binary to mount".
 

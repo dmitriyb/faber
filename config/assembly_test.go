@@ -220,6 +220,48 @@ func TestAssembleSubstrateOnNonRoot(t *testing.T) {
 	}
 }
 
+// Verifies 9bdc00533e50 (test_schema_desugaring case 13, from files).
+func TestAssembleLanesFromRoot(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "images.yaml", "images:\n  base: {packages: [git]}\n")
+	writeFile(t, dir, "templates.yaml", `
+templates:
+  box:
+    image: base
+    lane: landing
+    run: {env: {FABER_AGENT_CLI: agent-cli}}
+    skill: act
+    model: agent-model
+    effort: high
+    inputs: {input: {type: string, required: true}}
+    output: {result: {type: string, required: true}}
+`)
+	writeFile(t, dir, "workflows.yaml", fragWorkflows)
+	root := writeFile(t, dir, "orchestrator.yaml", `
+version: 1
+lanes: {landing: 1}
+include: [images.yaml, templates.yaml, workflows.yaml]
+`)
+	ir, err := Desugar(mustLoad(t, root), "flow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ir.Lanes["landing"] != 1 || len(ir.Lanes) != 1 {
+		t.Fatalf("IR lanes = %v, want landing=1", ir.Lanes)
+	}
+
+	writeFile(t, dir, "lanes.yaml", "lanes: {landing: 1}\n")
+	root = writeFile(t, dir, "orchestrator.yaml", "version: 1\ninclude: [lanes.yaml, images.yaml, templates.yaml, workflows.yaml]\n")
+	cfg, viols, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := Validate(cfg, viols).Error()
+	if !strings.Contains(joined, "lanes.yaml") || !strings.Contains(joined, "may only contribute libraries") {
+		t.Fatalf("lanes in an included file must be a substrate violation, got:\n%s", joined)
+	}
+}
+
 // Scenario 12: an included lib/images.yaml with overlay: ./overlay.nix resolves
 // relative to the INCLUDED file's dir (lib/), not the process CWD nor the root's
 // dir. Root-file paths (the CWD reference) are left verbatim.

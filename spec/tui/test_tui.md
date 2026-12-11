@@ -19,7 +19,10 @@ docker. The screens are rendered into frames and compared colour-stripped.
 ## Scenarios
 
 1. **Golden screens.** Home and the three Run views on the failed run, and
-   the tree on the live run, at both sizes, match their goldens.
+   the tree on the live run, at both sizes, match their goldens; with
+   follow on, every view of the failed run rests on the failed review (the
+   timeline inside `review-cycle@2`), and the live tree draws `@1 |
+   running` with its running review selected.
 2. **Live derivation.** The live run lists first as LIVE, the failed one as
    FAILED; the live run's running step is review-cycle@1/review; the now
    strip reads `review-cycle 1/3 > review   running  4m00s   usually 4m00s`;
@@ -167,7 +170,54 @@ docker. The screens are rendered into frames and compared colour-stripped.
     the list's cursor resets both offsets; at 24 rows the footer still
     ends in `q back`.
 
+26. **Home's selection never repeats a line.** Against a config whose
+    `cycles` loop holds a nested `review_cycle` loop: a finished ok run
+    shows one `last` line under SELECTED; a live run shows the `now` line
+    of its running review, then `last`; a failed run shows `now … failed
+    at …`, then `last`.
+27. **A started iteration is drawn, not folded into a range.** Cycles 1
+    and 2 settled and cycle 3's `implement` started with no result: live,
+    the tree reads `cycles | running | 2 of up to 4`, `@3 | running` with
+    `implement | running` beneath, `@4`
+    alone in the absent range, and follow selects the implement; not live,
+    `@3 | absent` with `implement | absent | started, no result …`. With
+    cycle 3's implement settled and its nested review started (and again
+    with only the nested start), the nested loop reads `review_cycle |
+    running | 0 of up to 3`, `@1 | running`, `review | running`, `@2..@3 |
+    absent`, and follow selects the review. With cycle 3's implement settled
+    and its merge started: live, `cycles | running | 3 of up to 4`, `@3 |
+    running`, `merge | running`; not live, `cycles | ok`, `@3 | ok` expanded
+    with `merge | absent | started, no result …`, and no row reads
+    `running`. A loop body whose first step is a sub-workflow, cycle 1
+    settled and cycle 2's `sub/a` started: `@2 | running` with `sub/a |
+    running` beneath, and follow selects it. A dead run whose `x`, before
+    the loop, failed while `cycles@1/a` was in flight (`b` skipped after
+    `x`): `cycles | absent | 0 of up to 3`, as the same loop reads without
+    the start, over `@1 | absent` and `a | absent | started, no result`.
+28. **One follow target across the views.** Cycle 2 with its review loop
+    in round 2, the review started: the flow's nested frame reads `2 of up
+    to 3` with id `epic/cycles@2/review_cycle` and its review row runs
+    under the flow cursor; the timeline's level is `cycles@2/` then
+    `review_cycle@2/` with the review selected; tree, flow and timeline
+    select `epic/cycles@2/review_cycle@2/review`, the step the now line
+    names. Leaving the level turns follow off; drilled into round 1, a
+    refresh leaves the level there; `f` turns follow on and jumps back. A
+    target that drew no bar leaves the cursor on the deepest group holding
+    it; a target no group holds moves neither the level nor the cursor.
+29. **Follow is the newest running step, else the first problem.** Two
+    steps started in cycle 2, review after merge (so the newer one is not
+    the tree's first running row): tree, flow and timeline select the
+    review and the now line names it. A dead run whose review
+    failed and whose merge started with no result: every view selects the
+    failed review and the now line reads `failed at … review`, still so
+    with the tree filtered to `implement`.
+
 ## Edge cases
+
+- Follow names one step: the newest running step, else the first problem
+  in the tree's reading order. Each view maps that id onto its own rows;
+  a view with no row for it (a filtered tree, a generate instance in the
+  flow) leaves its cursor where it was.
 
 - Hooks are four fixed slots per template; the `hooks` class lists only
   a template's slot whose script is missing or broken, never the slots

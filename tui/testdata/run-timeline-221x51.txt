@@ -1,24 +1,34 @@
 run   20260902-170408-d0feb66b   FAILED   task   item=I-1   repo=sandbox                                                                                                                          started 19:04   wall 15m00s
   now   nothing running   failed at review-cycle 2/3 > review   next: resume
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-TIMELINE   whole run   +/- zoom                                                              | STEP
+TIMELINE   review-cycle 2/3   +/- zoom                                                       | STEP
 -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------
-                      19:04:08        19:07:39        19:11:11        19:14:43        19:1   |
-  > implement         ##############                                                         | implement
-  review-cycle@1 >                 rrrrrrrrrrrrrrrrrrrfffffffffffffffffffffff                |   status    ok
-  review-cycle@2 >                                                          XXXXXXXXXXXXXX   |   attempt   1
+  in task             ------------------------------------------------------==============   |
+                      19:16:08        19:16:50        19:17:32        19:18:15        19:1   | review-cycle 2/3 > review
+  > review            ####################################################################   |   status    FAIL
+                                                                                             |   reason    agent-failed
+  2s per column   letters: step initials, X failed, # one step   zoom x1                     |   attempt   1
                                                                                              |   duration  3m00s
-  13s per column   letters: step initials, X failed, # one step   zoom x1                    |   outputs   branch=work/x  pr=17
                                                                                              |
-                                                                                             |   history   2 attempts   all runs of task   h to switch
-                                                                                             |     p50     3m00s
-                                                                                             |     p90     3m00s
-                                                                                             |     p99     3m00s
+                                                                                             |   history   1 attempt   all runs of task   h to switch
+                                                                                             |     p50     4m00s
+                                                                                             |     p90     4m00s
+                                                                                             |     p99     4m00s
                                                                                              |
+                                                                                             | hooks   attempt 1   2 events   1 malformed line
+                                                                                             |   fetch-change    push_verify         ref=work/x  result=ok
+                                                                                             |   fetch-change    checks_read         attempts=3  pr=17  result=failed
+                                                                                             |   malformed  line 3: not a JSON object
                                                                                              |
+                                                                                             | error
+                                                                                             |   agent exited 1
                                                                                              |
+                                                                                             | handoff
+                                                                                             |   boxes/x/attempt-1/result/handoff.json
                                                                                              |
-                                                                                             |
+                                                                                             | re-enter   printed on q
+                                                                                             |   faber resume 20260902-170408-d0feb66b \
+                                                                                             |     --interactive task/review-cycle@2/review
                                                                                              |
                                                                                              |
                                                                                              |
@@ -28,19 +38,9 @@ TIMELINE   whole run   +/- zoom                                                 
                                                                                              |
                                                                                              | OUTPUT   attempt 1   output.log
                                                                                              | ------------------------------------------------------------------------------------------------------------------------------
-                                                                                             |   no output captured
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
+                                                                                             | prelude: fetch-pr #17 ok
+                                                                                             | agent: claude --print ... started
+                                                                                             | agent: exit 1
                                                                                              |
                                                                                              |
                                                                                              |

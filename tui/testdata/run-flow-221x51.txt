@@ -3,22 +3,32 @@ run   20260902-170408-d0feb66b   FAILED   task   item=I-1   repo=sandbox        
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 FLOW                                                                                         | STEP
 -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------
-   > implement                                                        ok       3m00s         |
-  +- review-cycle  2 of up to 3  until review.verdict == "approved" -----------------------+ | implement
-  |     review                                                     FAIL     3m00s          | |   status    ok
-  |     fix             if review.verdict == "changes"             not reached             | |   attempt   1
-  +----------------------------------------------------------------------------------------^ |   duration  3m00s
-     merge           if review.verdict == "approved"                  not reached            |   outputs   branch=work/x  pr=17
+     implement                                                        ok       3m00s         |
+  +- review-cycle  2 of up to 3  until review.verdict == "approved" -----------------------+ | review-cycle 2/3 > review
+  |   > review                                                     FAIL     3m00s          | |   status    FAIL
+  |     fix             if review.verdict == "changes"             not reached             | |   reason    agent-failed
+  +----------------------------------------------------------------------------------------^ |   attempt   1
+     merge           if review.verdict == "approved"                  not reached            |   duration  3m00s
                                                                                              |
-                                                                                             |   history   2 attempts   all runs of task   h to switch
-                                                                                             |     p50     3m00s
-                                                                                             |     p90     3m00s
-                                                                                             |     p99     3m00s
+                                                                                             |   history   1 attempt   all runs of task   h to switch
+                                                                                             |     p50     4m00s
+                                                                                             |     p90     4m00s
+                                                                                             |     p99     4m00s
                                                                                              |
+                                                                                             | hooks   attempt 1   2 events   1 malformed line
+                                                                                             |   fetch-change    push_verify         ref=work/x  result=ok
+                                                                                             |   fetch-change    checks_read         attempts=3  pr=17  result=failed
+                                                                                             |   malformed  line 3: not a JSON object
                                                                                              |
+                                                                                             | error
+                                                                                             |   agent exited 1
                                                                                              |
+                                                                                             | handoff
+                                                                                             |   boxes/x/attempt-1/result/handoff.json
                                                                                              |
-                                                                                             |
+                                                                                             | re-enter   printed on q
+                                                                                             |   faber resume 20260902-170408-d0feb66b \
+                                                                                             |     --interactive task/review-cycle@2/review
                                                                                              |
                                                                                              |
                                                                                              |
@@ -28,19 +38,9 @@ FLOW                                                                            
                                                                                              |
                                                                                              | OUTPUT   attempt 1   output.log
                                                                                              | ------------------------------------------------------------------------------------------------------------------------------
-                                                                                             |   no output captured
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
-                                                                                             |
+                                                                                             | prelude: fetch-pr #17 ok
+                                                                                             | agent: claude --print ... started
+                                                                                             | agent: exit 1
                                                                                              |
                                                                                              |
                                                                                              |

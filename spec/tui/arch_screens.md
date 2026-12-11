@@ -128,11 +128,19 @@ over OUTPUT, and the footer.
 
 - **tree**: the report's reading order (`pipeline.RunReport.ReadingOrder`)
   folded exactly as the text report folds it, plus live states: plain steps;
-  loops as `<status> <name> n of up to cap [exhausted] [-> body@i]`; each
+  loops as `<status> <name> n of up to cap [exhausted] [-> body@i]`, the
+  status `running` while an iteration under it runs in a live run and n
+  the executed iterations; each
   executed iteration as `@i <status> <wall> <composition>` where the
   composition is the executed step kinds in order with multiplicity
   (`implement . review x2 . fix . merge`), expanded to its own rows when it
-  failed, halted, holds a running node, or was opened with enter; not
+  failed, halted, holds a start with no result, or was opened with enter; an
+  iteration the report does not count yet because its first box has
+  started and not finished (the journal holds its start, no result) is
+  drawn from the starts as `@i` with a row per started node — `running`
+  while the run is live, else `absent` with "started, no result" — always
+  expanded and never inside a range; a nested loop with only such an
+  iteration draws its rows the same way; not
   reached and absent ranges as one row; generate nodes with their items and
   the items' own reading order. The status column is the vocabulary of the
   report and the stream (ok, FAIL, HALT, not needed, not reached, absent,
@@ -211,7 +219,10 @@ a second row on a narrow terminal rather than dropping one. On the Run
 screen: `j`/`k` and arrows move (and turn follow off), page keys jump ten,
 `n` the next FAIL/HALT/WAIT — each on the cursor of the view shown — `/` a filter over id, name and status, `f`
 toggles follow (selection on the newest running step, else the first
-problem), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up), `h` switches the history scope, `t`/`w`/`l` switch tree, workflow, timeline,
+problem — one step, the one the now strip names, mapped into whichever
+view is shown; on the timeline the level follows too, down the chain of
+groups to the step's own row, and leaving a level or entering a group
+turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up), `h` switches the history scope, `t`/`w`/`l` switch tree, workflow, timeline,
 `q` returns to Home — and, with a failed step selected, remembers its
 re-enter command (or the run's resume command) to print on stdout when the
 view exits. The footer is per view and lists every key the view answers

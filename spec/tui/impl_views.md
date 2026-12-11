@@ -62,7 +62,11 @@ levelSpan(v, prefix, now) (t0, t1, ok)            // the axis of a level
 
 `row.kind` is `step | loop | iter | range | gen | item`; only step rows
 have a STEP pane and an output tail. An iteration expands when
-`open[prefix]`, its status is not ok, or a running node sits under it.
+`open[prefix]`, its status is not ok, or a start with no result sits under
+it; an iteration the rollup does not count yet but the starts hold is always
+expanded. An iteration or loop row reads `running` only while the run is
+live and a running node sits under it (a dead run's unfinished start is
+absent).
 
 `frow.kind` is `open | close | step | gen | sub | items`: a loop's frame
 edges, a step with `if …` (the author's guard with leaf names, shown

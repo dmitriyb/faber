@@ -97,10 +97,85 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 		}
 		return r
 	}
+	liveUnder := func(prefix string) bool {
+		for id := range running {
+			if v.Live && strings.HasPrefix(id, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	// The rollup counts an iteration only once a node has a result, so the
+	// starts are what show one whose first box is still in flight.
+	var started []string
+	seenStart := map[string]bool{}
+	for _, s := range v.Replay.Starts {
+		if !seenStart[s.StepID] {
+			seenStart[s.StepID] = true
+			started = append(started, s.StepID)
+		}
+	}
 	var loopRows func(l pipeline.LoopRollup, scope string, indent int)
+	startedIters := func(l pipeline.LoopRollup) (idx []int, ids map[int][]string) {
+		if preview {
+			return nil, nil
+		}
+		rolled := map[int]bool{}
+		for _, it := range l.Iterations {
+			rolled[it.Index] = true
+		}
+		ids = map[int][]string{}
+		for _, id := range started {
+			if !strings.HasPrefix(id, l.Loop+"@") {
+				continue
+			}
+			seg, _, ok := strings.Cut(strings.TrimPrefix(id, scopeOf(l.Loop)), "/")
+			if !ok {
+				continue
+			}
+			_, i, ok := config.IterationOf(seg)
+			if !ok || rolled[i] || seg != leaf(l.Loop)+"@"+strconv.Itoa(i) {
+				continue
+			}
+			if ids[i] == nil {
+				idx = append(idx, i)
+			}
+			ids[i] = append(ids[i], id)
+		}
+		sort.Ints(idx)
+		return idx, ids
+	}
+	startedIterRows := func(l pipeline.LoopRollup, i int, ids []string, indent int) {
+		prefix := l.Loop + "@" + strconv.Itoa(i) + "/"
+		ir := row{indent: indent + 1, id: prefix, kind: "iter", name: "@" + strconv.Itoa(i), status: "absent"}
+		if liveUnder(prefix) {
+			ir.status = "running"
+		}
+		rows = append(rows, ir)
+		nested := map[string]bool{}
+		for _, id := range ids {
+			seg, _, deeper := strings.Cut(strings.TrimPrefix(id, prefix), "/")
+			name, _, isLoop := config.IterationOf(seg)
+			if !deeper || !isLoop {
+				line := pipeline.StepLine{ID: id, Status: pipeline.StateAbsent}
+				if found, ok := lineByID(v.Report, id); ok {
+					line = *found
+				}
+				rows = append(rows, stepRow(line, prefix, indent+2))
+				continue
+			}
+			if nested[name] {
+				continue
+			}
+			nested[name] = true
+			inner := prefix + name
+			loopRows(pipeline.LoopRollup{Loop: inner, Bound: v.Bounds[inner], Status: pipeline.StateAbsent, Absent: [2]int{1, v.Bounds[inner]}}, prefix, indent+2)
+		}
+	}
 	loopRows = func(l pipeline.LoopRollup, scope string, indent int) {
 		name := strings.TrimPrefix(l.Loop, scope)
-		if l.Ran == 0 && !l.Exhausted && !preview {
+		startIdx, startIDs := startedIters(l)
+		if l.Ran == 0 && !l.Exhausted && !preview && len(startIdx) == 0 {
 			r := row{indent: indent, id: l.Loop, kind: "loop", name: name, status: "not reached"}
 			if l.Absent[0] > 0 {
 				r.status = "absent"
@@ -113,6 +188,12 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 		}
 		hdr := row{indent: indent, id: l.Loop, kind: "loop", name: name, status: statusWord(l.Status),
 			note: fmt.Sprintf("%d of up to %d", l.Ran, l.Bound)}
+		switch {
+		case liveUnder(l.Loop + "@"):
+			hdr.status = "running"
+		case l.Ran == 0 && len(startIdx) > 0:
+			hdr.status = "absent" // as the no-start row ranks it; the rollup puts not-reached first
+		}
 		if preview {
 			hdr.note = fmt.Sprintf("up to %d iterations", l.Bound)
 		}
@@ -131,17 +212,21 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 			rows = append(rows, previewBody(v.IR, l.Loop+"@1/", indent+1)...)
 			return
 		}
+		next := 0
 		for _, it := range l.Iterations {
+			for ; next < len(startIdx) && startIdx[next] < it.Index; next++ {
+				startedIterRows(l, startIdx[next], startIDs[startIdx[next]], indent)
+			}
 			prefix := l.Loop + "@" + strconv.Itoa(it.Index) + "/"
-			live := false
+			unfinished := false
 			for id := range running {
 				if strings.HasPrefix(id, prefix) {
-					live = true
+					unfinished = true
 				}
 			}
-			expand := open[prefix] || it.Status != pipeline.StateOK || live
+			expand := open[prefix] || it.Status != pipeline.StateOK || unfinished
 			ir := row{indent: indent + 1, id: prefix, kind: "iter", name: "@" + strconv.Itoa(it.Index), status: statusWord(it.Status)}
-			if live {
+			if liveUnder(prefix) {
 				ir.status = "running"
 			}
 			ir.dur = iterationWall(it)
@@ -158,12 +243,19 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 				loopRows(nl, prefix, indent+2)
 			}
 		}
-		if l.NotReached[0] > 0 {
-			rows = append(rows, row{indent: indent + 1, id: l.Loop, kind: "range", name: iterRange(l.NotReached), status: "not reached",
+		for ; next < len(startIdx); next++ {
+			startedIterRows(l, startIdx[next], startIDs[startIdx[next]], indent)
+		}
+		drawn := map[int]bool{}
+		for _, i := range startIdx {
+			drawn[i] = true
+		}
+		for _, r := range rangesWithout(l.NotReached, drawn) {
+			rows = append(rows, row{indent: indent + 1, id: l.Loop, kind: "range", name: iterRange(r), status: "not reached",
 				note: "after " + strings.TrimPrefix(l.Ancestor, scope)})
 		}
-		if l.Absent[0] > 0 {
-			rows = append(rows, row{indent: indent + 1, id: l.Loop, kind: "range", name: iterRange(l.Absent), status: "absent"})
+		for _, r := range rangesWithout(l.Absent, drawn) {
+			rows = append(rows, row{indent: indent + 1, id: l.Loop, kind: "range", name: iterRange(r), status: "absent"})
 		}
 	}
 	walk = func(items []pipeline.ReadItem, scope string, indent int) {
@@ -389,6 +481,24 @@ func fmtDur(s string) string {
 		return s
 	}
 	return durText(int(d.Seconds()))
+}
+
+func rangesWithout(r [2]int, drop map[int]bool) [][2]int {
+	var out [][2]int
+	if r[0] == 0 {
+		return nil
+	}
+	for i := r[0]; i <= r[1]; i++ {
+		if drop[i] {
+			continue
+		}
+		if n := len(out); n > 0 && out[n-1][1] == i-1 {
+			out[n-1][1] = i
+		} else {
+			out = append(out, [2]int{i, i})
+		}
+	}
+	return out
 }
 
 func iterRange(r [2]int) string {

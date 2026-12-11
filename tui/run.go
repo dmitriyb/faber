@@ -210,11 +210,32 @@ func runStateOf(v *RunView) string {
 // nowStrip is the one-line answer to "where are we": the newest running
 // step (or the failure), what settled last, and what comes next.
 func (m *model) nowStrip(st style) string {
+	if line, ok := m.nowLine(st); ok {
+		return line
+	}
+	if last := m.lastLine(st); last != "" {
+		return last
+	}
+	return "  now   " + st.dim("nothing running")
+}
+
+func (m *model) lastLine(st style) string {
+	last := m.lastSettled()
+	if last == "" {
+		return ""
+	}
+	return "  last  " + st.ident(crumb(last, m.run.Replay.Header.Workflow, m.run.Bounds)) + "   " + st.status(m.stateOf(last))
+}
+
+func (m *model) nowLine(st style) (string, bool) {
 	v := m.run
 	wf := v.Replay.Header.Workflow
 	now := m.now()
-	if len(v.Running) > 0 && v.Live {
-		r := v.Running[0]
+	target := m.target
+	for _, r := range v.Running {
+		if !v.Live || r.Step != target {
+			continue
+		}
 		line := "  now   " + st.ident(crumb(r.Step, wf, v.Bounds)) + "   " + st.status("running") + "  " + elapsedText(r.Since, now)
 		if s, ok := v.Stats[leaf(r.Step)]; ok {
 			if now.Sub(r.Since) > 2*s.P50 {
@@ -226,19 +247,16 @@ func (m *model) nowStrip(st style) string {
 		if len(v.Running) > 1 {
 			line += st.dim(fmt.Sprintf("   +%d more running", len(v.Running)-1))
 		}
-		return line
+		return line, true
 	}
-	if fails := m.problemIDs(); len(fails) > 0 && !v.Live {
+	if target != "" && !v.Live {
 		next := "resume"
-		if n := m.haltNext(fails[0]); n != "" {
+		if n := m.haltNext(target); n != "" {
 			next = trunc(sanitize(n), 60)
 		}
-		return "  now   " + st.dim("nothing running") + "   failed at " + st.ident(crumb(fails[0], wf, v.Bounds)) + "   next: " + next
+		return "  now   " + st.dim("nothing running") + "   failed at " + st.ident(crumb(target, wf, v.Bounds)) + "   next: " + next, true
 	}
-	if last := m.lastSettled(); last != "" {
-		return "  last  " + st.ident(crumb(last, wf, v.Bounds)) + "   " + st.status(m.stateOf(last))
-	}
-	return "  now   " + st.dim("nothing running")
+	return "", false
 }
 
 func leaf(id string) string { return id[strings.LastIndex(id, "/")+1:] }
@@ -539,17 +557,6 @@ func (m *model) lastSettled() string {
 		}
 	}
 	return best
-}
-
-// problemIDs lists failed and halted executed steps in reading order.
-func (m *model) problemIDs() []string {
-	var out []string
-	for _, r := range m.rows {
-		if r.kind == "step" && (r.status == "FAIL" || r.status == "HALT") {
-			out = append(out, r.id)
-		}
-	}
-	return out
 }
 
 // pline is one line of the preview's right pane. A line with a key is a

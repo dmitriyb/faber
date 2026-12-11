@@ -69,11 +69,8 @@ func slotPath(h config.HookSet, slot string) string {
 	return ""
 }
 
-// readInputs reads the overlay, the faber-box binary, the declared in-box
-// hooks and the skills tree once. Each refusal names the template and the
-// path: a hook that fails the config module's hook-file check, a skills
-// source that is not a directory, a faber-box that is not a linux ELF of the
-// image's architecture.
+// readInputs reads every baked input once, so what the tag hashed is what
+// the build stages.
 func (b *ImageBuilder) readInputs(tpl string, build config.BuildDef, in ImageInputs) (stagedInputs, error) {
 	var out stagedInputs
 	overlay, err := readOverlay(build)
@@ -108,6 +105,9 @@ func (b *ImageBuilder) readInputs(tpl string, build config.BuildDef, in ImageInp
 			if err != nil {
 				return out, fmt.Errorf("templates.%s.skills: %w", tpl, err)
 			}
+			if !holdsSkill(files, "") {
+				return out, fmt.Errorf("templates.%s.skills: %s: no <name>/SKILL.md under the skills root", tpl, in.Skills.Root)
+			}
 			out.skills = files
 		default:
 			for _, src := range in.Skills.Sources {
@@ -117,6 +117,9 @@ func (b *ImageBuilder) readInputs(tpl string, build config.BuildDef, in ImageInp
 				files, err := readTree(src.Dir, src.Name)
 				if err != nil {
 					return out, fmt.Errorf("templates.%s.skills: skill %q: %w", tpl, src.Name, err)
+				}
+				if !holdsSkill(files, src.Name) {
+					return out, fmt.Errorf("templates.%s.skills: skill %q: %s: no SKILL.md at its root", tpl, src.Name, src.Dir)
 				}
 				out.skills = append(out.skills, files...)
 			}
@@ -208,9 +211,7 @@ func checkLinuxELF(data []byte, goarch string) error {
 	return nil
 }
 
-// readTree reads every regular file under dir as a staged file at
-// <prefix>/<rel>. Non-regular entries (symlinks, devices) are skipped, as the
-// old per-attempt copy skipped them; a dir that is not a directory is refused.
+// Skipping an entry once baked a `stow --no-folding` skills tree empty, in silence.
 func readTree(dir, prefix string) ([]stagedFile, error) {
 	// A symlinked root (~/.claude/skills is often one) is followed here:
 	// WalkDir would otherwise see the link itself and walk nothing.
@@ -231,7 +232,7 @@ func readTree(dir, prefix string) ([]stagedFile, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !d.Type().IsRegular() {
+		if d.IsDir() {
 			return nil
 		}
 		rel, err := filepath.Rel(dir, p)
@@ -241,6 +242,20 @@ func readTree(dir, prefix string) ([]stagedFile, error) {
 		info, err := d.Info()
 		if err != nil {
 			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			if info, err = os.Stat(p); err != nil {
+				return fmt.Errorf("%s: symlink target unreadable: %w", p, err)
+			}
+			if !info.Mode().IsRegular() {
+				kind := info.Mode().Type().String()
+				if info.IsDir() {
+					kind = "directory"
+				}
+				return fmt.Errorf("%s: symlink to a non-regular file (%s); a skills tree holds links to files, not to directories", p, kind)
+			}
+		} else if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s: not a regular file (%s)", p, info.Mode().Type())
 		}
 		data, err := os.ReadFile(p)
 		if err != nil {
@@ -254,6 +269,20 @@ func readTree(dir, prefix string) ([]stagedFile, error) {
 		return nil
 	})
 	return out, err
+}
+
+func holdsSkill(files []stagedFile, name string) bool {
+	for _, f := range files {
+		dir, base := path.Split(f.rel)
+		if base != "SKILL.md" {
+			continue
+		}
+		dir = strings.TrimSuffix(dir, "/")
+		if name != "" && dir == name || name == "" && dir != "" && !strings.Contains(dir, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 // safeSegment reports whether name is a single path component safe to join

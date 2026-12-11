@@ -141,7 +141,10 @@ code; these are the module-level behaviors that must hold.)
     the generate spec); an unknown lane, `lanes.landing: 0`, and
     `max_parallel: -1` are loader violations naming their paths; lanes count
     as substrate; a config without the fields emits an IR carrying none of
-    the three keys.
+    the three keys. From files: a root declaring `lanes` with an included
+    templates file whose template names the lane assembles, validates and
+    desugars `ir.Lanes`; the same `lanes` in an included file is an assembly
+    violation naming that file.
 
 14. **Loop expectation and the cap-free key.** `expect: todo` against a
     declared source reaches the IR's loop table (`flow/cycle`, max, the
