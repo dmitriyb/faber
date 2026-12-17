@@ -71,6 +71,18 @@ of ok/failed/skipped nodes) with the instance's own step lines nested beneath,
 and a fan-out summary on the generate node's line (`3 items: 2 ok, 1 failed`).
 A partial fan-out is thus legible at a glance without scanning every instance.
 
+The items are the source's, not only the journal's: once the generate's
+own record is ok (the scheduler journals it when the expansion is
+spliced), the reporter reads the generate's `@source` edge back from the
+IR and its source step's payload from the journal, parses the items as
+the expander did, and lists every one — an item nothing is journaled
+under yet reads `absent` with no steps and counts as not reached. A
+generate skipped or failed made no instance and lists nothing beyond the
+journal. An item's `title` field,
+when it is a non-empty string, rides its rollup (`GenItem.Title`) and
+follows the status on the text's item line, terminal-sanitized as all
+journal-derived text is; nothing else about an item is interpreted.
+
 ## Failure diagnostics
 
 Each `failed` step's block carries the structured error record — reason,

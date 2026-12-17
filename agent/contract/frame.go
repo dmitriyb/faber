@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,8 @@ var (
 	// writer padded the frame, so the stream stays readable, and the sender
 	// decides whether the entry counts as skipped.
 	ErrShortBody = errors.New("contract: frame body ended early; the rest was padded")
+	// ErrOmitted is an entry Tree was told not to send.
+	ErrOmitted = errors.New("contract: a name the sender sends itself; the file is not sent")
 )
 
 // ValidFrameName reports whether name is a relative slash path with no
@@ -164,7 +167,10 @@ func (w *FrameWriter) End() error {
 // An entry that cannot be sent — unreadable, over the frame bound, a link
 // where none may go — is reported through skip and the walk continues; a
 // missing root sends nothing. The stream error of a write ends the walk.
-func (w *FrameWriter) Tree(root, prefix, last string, links bool, skip func(path string, err error)) error {
+//
+// An entry whose slash path relative to root is in omit is not sent and is
+// reported through skip: the sender sends that name itself.
+func (w *FrameWriter) Tree(root, prefix, last string, links bool, skip func(path string, err error), omit ...string) error {
 	if skip == nil {
 		skip = func(string, error) {}
 	}
@@ -189,6 +195,10 @@ func (w *FrameWriter) Tree(root, prefix, last string, links bool, skip func(path
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
+		if slices.Contains(omit, rel) {
+			skip(p, ErrOmitted)
+			return nil
+		}
 		if last != "" && rel == last {
 			deferred = p
 			return nil

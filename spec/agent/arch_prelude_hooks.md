@@ -62,6 +62,20 @@ the `BRANCH` side-effect declaration) are captured then, so a postlude's
 writes into the bundle are snapshotted on failure but never interpreted —
 declare side-effects from the prelude only.
 
+The briefing reaches the host when the bundle loads: the box sends the
+loaded `CONTEXT.md` from memory as one file frame named
+`result/context/CONTEXT.md` (`contract.ContextCopy` under `result/`), so
+the host holds exactly what the agent is given before the agent starts —
+on every attempt whose bundle passed, a skipped agent's included; a
+halting prelude owes no bundle and sends none. The box keeps no copy in
+the result directory, which the agent can write, and the shipping step
+omits `context/CONTEXT.md` from the result tree, logging a file found
+there instead of sending it, so nothing the agent writes replaces the
+host's briefing. A send that fails is logged to the box's log (the
+attempt's `output.log`) and never fails the step. The briefing persists
+on the host like every result file, which is one more reason a hook never
+writes a secret into `CONTEXT.md`.
+
 A hook that wants to tell the operator what it did — the PR it opened, the
 push it verified, why it halted and what to do next — appends one JSON
 object per event to `$FABER_RESULT_DIR/hooks/events.jsonl`, the events

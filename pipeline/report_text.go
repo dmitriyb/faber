@@ -62,7 +62,11 @@ func (r *RunReport) Text(w io.Writer) error {
 	for _, g := range r.Generate {
 		p("  generate %s: %s", g.Node, g.Summary)
 		for _, it := range g.Items {
-			p("    [%s] %s%s", it.ID, statusWord(it.Status), textDuration(it.Duration))
+			title := ""
+			if it.Title != "" {
+				title = "  " + sanitizeTerm(it.Title)
+			}
+			p("    [%s] %s%s%s", it.ID, statusWord(it.Status), textDuration(it.Duration), title)
 			tr.items(it.items, g.Node+"["+it.ID+"]/", "      ")
 		}
 	}

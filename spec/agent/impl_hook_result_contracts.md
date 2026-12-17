@@ -247,7 +247,12 @@ One JSON object per line:
 - Reserved words, and only these: an event named `halt` (`contract.EventHalt`)
   is the hook's account of a halt, whose `next` field is the one sentence an
   operator should act on; a field named `result` whose value is `ok` or
-  `failed` is a status a view may colour. Nothing else is interpreted.
+  `failed` is a status a view may colour; an event named `subject`
+  (`contract.EventSubject`) names what the attempt works on, in three
+  optional fields — `id`, `title`, `summary` (`contract.SubjectID`,
+  `SubjectTitle`, `SubjectSummary`), one line each — shown as written,
+  the newest `subject` of an attempt counting. Nothing else is
+  interpreted: what an id is, and what a summary says, stay the hook's.
 
 ```go
 type Event struct { Line int; TS time.Time; Hook, Name string; Fields map[string]string }

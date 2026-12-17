@@ -9,9 +9,9 @@ FLOW                                     | STEP
   |     fix             if review.verdic |   reason    agent-failed
   +------------------------------------^ |   attempt   1
      merge           if review.verdict~  |   duration  3m00s
-                                         |
-                                         |   history   1 attempt   all runs of t
-                                         |     p50     4m00s
+                                         |   subject   I-1
+                                         |   title     graph: node editing
+                                         |   summary   modified by 2026-11-23-f~
                                          | OUTPUT   attempt 1   output.log
                                          | -------------------------------------
                                          | prelude: fetch-pr #17 ok
@@ -20,5 +20,5 @@ FLOW                                     | STEP
                                          |
                                          |
                                          |
-j/k move tab panes n problem h history p pause R resume t/w/l views f follow
-q back
+j/k move tab panes n problem h history c briefing p pause R resume t/w/l views
+f follow   q back

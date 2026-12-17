@@ -406,3 +406,83 @@ func TestRollup_NestedLoopSelectorsStayNested(t *testing.T) {
 		t.Errorf("review-cycle rollup %+v", rc)
 	}
 }
+
+// Verifies 990c3d8a7888: a generate's items carry the source's title field
+// when it is a non-empty string — in the JSON and, terminal-sanitized, on
+// the text's item line — and an item the source lists with nothing
+// journaled under it is listed absent and counted as not reached.
+func TestReport_GenerateItemsFromTheSource(t *testing.T) {
+	h := epicHarness(t)
+	h.boxes.script("epic/members", sourcePayload(itemsJSON(
+		map[string]any{"id": "I-1", "title": "graph: node \x1b[31mediting"},
+		map[string]any{"id": "I-2", "title": 7},
+		map[string]any{"id": "I-3", "deps": []string{"I-1"}, "title": ""},
+	)))
+	ir := loadReferenceIR(t, "reference_epic.ir.json")
+	if err := h.run(t, ir, config.RunOptions{}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	rp, err := h.store.Load("run-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// I-3 has not started: nothing of it is in the journal yet.
+	for id := range rp.LastByStep {
+		if strings.HasPrefix(id, "epic/tasks[I-3]/") {
+			delete(rp.LastByStep, id)
+		}
+	}
+	report, err := (RunReporter{Targets: h.exec.Workflows}).Report(rp, ir, "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Generate) != 1 {
+		t.Fatalf("generate rollups = %d", len(report.Generate))
+	}
+	g := report.Generate[0]
+	got := map[string]GenItem{}
+	for _, it := range g.Items {
+		got[it.ID] = it
+	}
+	if len(g.Items) != 3 {
+		t.Fatalf("items = %+v, want I-1, I-2 and the unstarted I-3", g.Items)
+	}
+	if got["I-1"].Title != "graph: node \x1b[31mediting" || got["I-2"].Title != "" || got["I-3"].Title != "" {
+		t.Fatalf("titles = %q %q %q", got["I-1"].Title, got["I-2"].Title, got["I-3"].Title)
+	}
+	if got["I-3"].Status != StateAbsent || len(got["I-3"].Steps) != 0 || got["I-1"].Status != StateOK {
+		t.Fatalf("statuses: I-1 %s, I-3 %s with %d steps", got["I-1"].Status, got["I-3"].Status, len(got["I-3"].Steps))
+	}
+	if g.Summary != "3 items: 2 ok, 1 not reached" {
+		t.Fatalf("summary = %q", g.Summary)
+	}
+	var text, js bytes.Buffer
+	report.Text(&text)
+	report.JSON(&js)
+	if !strings.Contains(text.String(), "[I-1] ok") || !strings.Contains(text.String(), "  graph: node \ufffd[31mediting\n") || strings.Contains(text.String(), "\x1b") {
+		t.Fatalf("text item line lacks the sanitized title:\n%s", text.String())
+	}
+	if !strings.Contains(text.String(), "    [I-3] absent\n") {
+		t.Fatalf("text lacks the unstarted item:\n%s", text.String())
+	}
+	if !strings.Contains(js.String(), `"id": "I-1",`+"\n"+`          "title": "graph: node \u001b[31mediting"`) {
+		t.Fatalf("JSON lacks the title:\n%s", js.String())
+	}
+
+	// A generate that did not expand made no instance of its source's items.
+	for id := range rp.LastByStep {
+		if strings.HasPrefix(id, "epic/tasks[") {
+			delete(rp.LastByStep, id)
+		}
+	}
+	skipped := rp.LastByStep["epic/tasks"]
+	skipped.Result = failure.Result{Status: failure.StatusFailed, Attempt: 1, Error: &failure.ErrorRecord{Reason: "skipped-condition"}}
+	rp.LastByStep["epic/tasks"] = skipped
+	report, err = (RunReporter{Targets: h.exec.Workflows}).Report(rp, ir, "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(report.Generate[0].Items); n != 0 {
+		t.Fatalf("a skipped generate lists %d items, want none: %+v", n, report.Generate[0].Items)
+	}
+}

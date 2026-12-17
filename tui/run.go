@@ -345,6 +345,13 @@ func stepPane(st style, m *model, w, h int) []string {
 		}
 		kv("outputs", trunc(strings.Join(parts, "  "), w-12))
 	}
+	if s, ok := v.subject(r.id); ok {
+		for _, f := range [][2]string{{"subject", s.ID}, {"title", s.Title}, {"summary", s.Summary}} {
+			if f[1] != "" {
+				kv(f[0], trunc(sanitize(f[1]), w-12))
+			}
+		}
+	}
 	if s, ok := v.Stats[leaf(r.id)]; ok {
 		out = append(out, historyBlock(st, s, scopeText(v), "   h to switch", w)...)
 	} else {
@@ -478,6 +485,21 @@ func outputPane(st style, m *model, w, h int) []string {
 		return padRows(out, h)
 	}
 	attempt := lastAttempt(m.run.Replay, r.id)
+	if m.brief {
+		lines, above := briefingWindow(m.run.RunDir, r.id, attempt, max(0, h-3), &m.ooff)
+		head := title + fmt.Sprintf("   attempt %d   ", attempt) + st.dim(contract.ContextDoc+"   c for output.log")
+		if above > 0 {
+			head += st.dim(fmt.Sprintf("   %d above", above))
+		}
+		out = append(out, head, st.rule(w))
+		if len(lines) == 0 {
+			out = append(out, "  "+st.dim("no briefing captured"))
+		}
+		for _, l := range lines {
+			out = append(out, trunc(sanitize(l), w))
+		}
+		return padRows(out, h)
+	}
 	lines, above := outputWindow(m.run.RunDir, r.id, attempt, max(0, h-3), &m.ooff)
 	head := title + fmt.Sprintf("   attempt %d   ", attempt) + st.dim("output.log")
 	if above > 0 {

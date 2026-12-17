@@ -235,6 +235,17 @@ never the binary's own result directory.)
     on its own: a clone renamed onto an occupied repository is kept out and
     reports not-first with no error, onto a fresh target lands and reports
     first, from a missing source errors.
+28. **The briefing reaches the host before the agent.** A context hook
+    writes `CONTEXT.md`, the prelude appends a line: when the agent starts,
+    the frames already sent carry `result/context/CONTEXT.md` with both
+    lines, and the result directory holds no copy; on an opted-in skip the
+    frame carries the prelude's body; a halting prelude sends no briefing.
+    In scenario 19 the ok path's frames begin with the briefing once; the
+    failed and halted paths carry none; an agent that writes
+    `context/CONTEXT.md` into the result directory does not replace it —
+    the frames are the same, the host's briefing is the one the agent was
+    given, and the box's log names the refused file. `Tree` with an omitted
+    name sends the rest and reports that entry as `ErrOmitted`.
 
 ## Edge cases
 

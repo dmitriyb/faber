@@ -367,3 +367,33 @@ func TestValidFrameName(t *testing.T) {
 		}
 	}
 }
+
+// Verifies b880aa49b3b9: an entry Tree is told to omit is not sent and is
+// reported through skip as ErrOmitted; the rest of the tree is sent.
+func TestTreeOmitsTheNamesTheSenderSends(t *testing.T) {
+	src := t.TempDir()
+	os.MkdirAll(filepath.Join(src, "context"), 0o755)
+	os.WriteFile(filepath.Join(src, "context", "CONTEXT.md"), []byte("forged"), 0o644)
+	os.WriteFile(filepath.Join(src, "output.json"), []byte("{}"), 0o644)
+	var buf bytes.Buffer
+	w := NewFrameWriter(&buf)
+	var skipped []error
+	if err := w.Tree(src, "result", "", false, func(_ string, err error) { skipped = append(skipped, err) }, ContextCopy); err != nil {
+		t.Fatal(err)
+	}
+	w.End()
+	h := &recordingHandler{}
+	if err := ReadFrames(&buf, h); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range h.frames {
+		names = append(names, f.kind+" "+f.name)
+	}
+	if got := strings.Join(names, "|"); got != "file result/output.json|end " {
+		t.Fatalf("frames = %s", got)
+	}
+	if len(skipped) != 1 || !errors.Is(skipped[0], ErrOmitted) {
+		t.Fatalf("skipped = %v, want one ErrOmitted", skipped)
+	}
+}

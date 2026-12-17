@@ -1,6 +1,7 @@
 package box
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dmitriyb/faber/agent/contract"
 	"github.com/dmitriyb/faber/config"
@@ -93,7 +95,20 @@ func (b *Box) runPreludeHook(ctx context.Context) error {
 		}
 	}
 	b.Bundle = bundle
+	b.sendBriefing(ctx)
 	return nil
+}
+
+// sendBriefing sends the loaded CONTEXT.md from memory, never from the
+// agent-writable result directory, so the host keeps what the agent was given.
+func (b *Box) sendBriefing(ctx context.Context) {
+	if b.Frames == nil || b.Bundle == nil {
+		return
+	}
+	doc := []byte(b.Bundle.Doc)
+	if err := b.Frames.Frame(contract.FrameFile, "result/"+contract.ContextCopy, time.Time{}, bytes.NewReader(doc), int64(len(doc))); err != nil {
+		b.Log.WarnContext(ctx, "briefing not sent to the host", "err", err)
+	}
 }
 
 // runPostludeHook is phase 10: the third user-filled phase, running after the

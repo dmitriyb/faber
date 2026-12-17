@@ -269,14 +269,24 @@ const (
 	// fields as opaque strings. Hooks write it, the box never reads it, and
 	// nothing fails over it. The only words the engine's readers know: an
 	// event named EventHalt, whose EventNext field is the sentence an
-	// operator should act on, and a field named EventResult whose value is
-	// ResultOK or ResultFailed.
+	// operator should act on; a field named EventResult whose value is
+	// ResultOK or ResultFailed; and an event named EventSubject, naming what
+	// the attempt works on in its SubjectID, SubjectTitle and SubjectSummary
+	// fields, the newest one counting.
 	HooksEventsFile = "hooks/events.jsonl"
 	EventHalt       = "halt"
 	EventNext       = "next"
 	EventResult     = "result"
 	ResultOK        = "ok"
 	ResultFailed    = "failed"
+	EventSubject    = "subject"
+	SubjectID       = "id"
+	SubjectTitle    = "title"
+	SubjectSummary  = "summary"
+
+	// ContextCopy is the briefing's name under the host's result directory;
+	// the box alone sends it, so nothing in the box's own directory replaces it.
+	ContextCopy = "context/" + ContextDoc
 
 	// HookContext, HookPrelude, and HookPostlude are the per-phase hook file
 	// names under the hooks directory. Context and Prelude run before the

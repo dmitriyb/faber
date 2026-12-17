@@ -486,6 +486,12 @@ func AttemptEvents(runDir, nodeID string, attempt int) (contract.Events, error) 
 	return contract.ReadEvents(filepath.Join(ResultDir(runDir, nodeID, attempt), contract.HooksEventsFile))
 }
 
+// AttemptBriefing is where the attempt's briefing, the CONTEXT.md its agent
+// was given, lands on the host.
+func AttemptBriefing(runDir, nodeID string, attempt int) string {
+	return filepath.Join(ResultDir(runDir, nodeID, attempt), filepath.FromSlash(contract.ContextCopy))
+}
+
 // pathToken maps a node id onto a filesystem-safe directory name. A short
 // hash of the raw id keeps distinct ids distinct after character mapping.
 func pathToken(id string) string {

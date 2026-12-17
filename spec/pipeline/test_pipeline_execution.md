@@ -206,6 +206,15 @@ docker anywhere in this section.
 30. **Step values reach every instance.** A generate whose `with:` binds a
     target param from `${steps.<id>.<field>}`: every instance's agents see
     the upstream step's settled value in that param.
+31. **Items come from the source, with their titles.** The epic run with
+    its members step listing `I-1` titled with a terminal escape, `I-2`
+    with a numeric title and `I-3` with an empty one, its journal stripped
+    of `I-3`'s records: the rollup lists three items, `I-1` carrying its
+    title (the text line showing it with the escape replaced), the others
+    none, `I-3` `absent` with no steps, the summary `3 items: 2 ok, 1 not
+    reached`. With the generate's own record turned into a
+    `skipped-condition` and no instance records, the rollup lists no
+    item.
 
 ## Edge cases
 

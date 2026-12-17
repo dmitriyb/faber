@@ -102,6 +102,7 @@ type GenRollup struct {
 // GenItem is one instance's rollup: aggregate status plus its own step lines.
 type GenItem struct {
 	ID       string       `json:"id"`
+	Title    string       `json:"title,omitempty"`
 	Status   string       `json:"status"`
 	Duration string       `json:"duration,omitempty"`
 	OK       int          `json:"ok"`
@@ -127,6 +128,7 @@ type irNodeInfo struct {
 	kind   string
 	sel    *config.SelSpec
 	target string // generate nodes: the fanned-out workflow name
+	source *config.Edge
 }
 
 func collectIRNodes(ir *config.IR, out map[string]irNodeInfo) {
@@ -141,6 +143,53 @@ func collectIRNodes(ir *config.IR, out map[string]irNodeInfo) {
 			collectIRNodes(n.Sub, out)
 		}
 	}
+	for i := range ir.Edges {
+		e := ir.Edges[i]
+		if e.ToPort != config.GenSourcePort {
+			continue
+		}
+		if info, ok := out[e.To]; ok {
+			info.source = &e
+			out[e.To] = info
+		}
+	}
+}
+
+// sourceItems waits for the generate's own ok record: a generate skipped or
+// refused made no instance of its source's items.
+func sourceItems(gen string, info irNodeInfo, rp *failure.Replay) map[string]item {
+	if info.source == nil {
+		return nil
+	}
+	if rec, ok := rp.LastByStep[gen]; !ok || rec.Result.Status != failure.StatusOK {
+		return nil
+	}
+	rec, ok := rp.LastByStep[info.source.From]
+	if !ok || len(rec.Result.Payload) == 0 {
+		return nil
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Result.Payload, &payload); err != nil {
+		return nil
+	}
+	raw, ok := payload[info.source.FromPort]
+	if !ok {
+		return nil
+	}
+	items, err := parseItems(raw)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]item, len(items))
+	for _, it := range items {
+		out[it.ID] = it
+	}
+	return out
+}
+
+func itemTitle(it item) string {
+	s, _ := it.Fields["title"].(string)
+	return s
 }
 
 // Report joins the journal replay against the IR: every IR node gets a line
@@ -239,9 +288,21 @@ func (r RunReporter) Report(rp *failure.Replay, ir *config.IR, journalPath strin
 				items[k.item] = recs
 			}
 		}
+		listed := sourceItems(gen, irNodes[gen], rp)
+		for id := range listed {
+			if _, ok := items[id]; !ok {
+				items[id] = nil
+			}
+		}
 		rollup := GenRollup{Node: gen}
 		for _, itemID := range sortedKeys(items) {
-			gi := GenItem{ID: itemID}
+			gi := GenItem{ID: itemID, Title: itemTitle(listed[itemID])}
+			if items[itemID] == nil {
+				gi.Status = StateAbsent
+				gi.Steps = []StepLine{}
+				rollup.Items = append(rollup.Items, gi)
+				continue
+			}
 			depSkipped, haltSkipped := 0, 0
 			var start, finish time.Time
 			for _, stepID := range sortedKeys(items[itemID]) {
