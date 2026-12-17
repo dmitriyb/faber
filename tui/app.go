@@ -62,8 +62,9 @@ type model struct {
 	view     string   // "tree" | "flow" | "timeline"
 	rfocus   string   // Run: "" (the list) | "step" | "output" — the pane j/k scroll
 	soff     int      // STEP rows dropped from the top
-	ooff     int      // OUTPUT lines kept back from the tail
-	scrolled string   // the step the offsets belong to; a new selection resets them
+	ooff     int      // OUTPUT lines kept back from the tail (from the top, over the briefing)
+	brief    bool
+	scrolled string // the step the offsets belong to; a new selection resets them
 	follow   bool
 	target   string // followTarget over the unfiltered tree, kept so the now line agrees under a filter
 	filter   string
@@ -564,11 +565,11 @@ func (m *model) runKeys() [][2]string {
 	}
 	switch m.view {
 	case "timeline":
-		return [][2]string{{"j/k", "move"}, {"->", "in"}, {"<-", "up"}, {"+/-", "zoom"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
+		return [][2]string{{"j/k", "move"}, {"->", "in"}, {"<-", "up"}, {"+/-", "zoom"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 	case "flow":
-		return [][2]string{{"j/k", "move"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
+		return [][2]string{{"j/k", "move"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 	}
-	return [][2]string{{"j/k", "move"}, {"->", "open"}, {"<-", "close"}, {"tab", "panes"}, {"n", "problem"}, {"/", "filter"}, {"h", "history"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
+	return [][2]string{{"j/k", "move"}, {"->", "open"}, {"<-", "close"}, {"tab", "panes"}, {"n", "problem"}, {"/", "filter"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 }
 
 // handle applies one key; it returns false when the app should exit.
@@ -824,6 +825,8 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 	case k.r == 'f':
 		m.follow = !m.follow
 		m.rebuildRows()
+	case k.r == 'c':
+		m.brief, m.ooff = !m.brief, 0
 	case k.r == 'h':
 		if m.hscope == ScopeAllRuns {
 			m.hscope = ScopeThisRun
@@ -890,10 +893,14 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 // "down shows later, up shows earlier".
 func (m *model) handlePaneScroll(k key, back bool) bool {
 	off, step := &m.soff, 1
-	if m.rfocus == "output" {
+	if m.rfocus == "output" && !m.brief {
 		off, step = &m.ooff, -1
+	} else if m.rfocus == "output" {
+		off = &m.ooff
 	}
 	switch {
+	case k.r == 'c':
+		m.brief, m.ooff = !m.brief, 0
 	case k.r == '\t':
 		if m.rfocus == "step" {
 			m.rfocus = "output"

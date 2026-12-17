@@ -98,7 +98,7 @@ The in-box hook scripts (`context`, `prelude`, `postlude`) and the skills tree a
 
 ## Hook events
 
-A hook talks to the operator through one file: `$FABER_RESULT_DIR/hooks/events.jsonl`, one JSON object per line — `ts` (RFC 3339), `hook` (your script's name), `event` (a word), and any further fields as strings. The live view shows them under STEP exactly as written (`post-review   decision   mss=clean  pr=17  result=landable`), line by line as the hook writes them; `faber` itself never acts on one. Two words are reserved: an event named `halt` carries `next`, the one sentence the operator should act on (shown on the run's now strip); a field named `result` is coloured when it says `ok` or `failed`. The on_failure hook, which runs on the host, gets the same `FABER_RESULT_DIR`, so all four slots write one file per attempt. A line that is not a JSON object, or lacks one of the three names, is shown as malformed with its line number rather than dropped. A copy-paste helper for POSIX `sh` with `jq`:
+A hook talks to the operator through one file: `$FABER_RESULT_DIR/hooks/events.jsonl`, one JSON object per line — `ts` (RFC 3339), `hook` (your script's name), `event` (a word), and any further fields as strings. The live view shows them under STEP exactly as written (`post-review   decision   mss=clean  pr=17  result=landable`), line by line as the hook writes them; `faber` itself never acts on one. Two words are reserved: an event named `halt` carries `next`, the one sentence the operator should act on (shown on the run's now strip); a field named `result` is coloured when it says `ok` or `failed`; an event named `subject` names what the attempt works on in its `id`, `title` and `summary` fields — STEP shows them, the tree names a loop iteration `@3 <id>` after the first subject among its steps, and `faber` reads nothing into them. A context hook, which knows the work item before the agent starts, is the natural writer. The on_failure hook, which runs on the host, gets the same `FABER_RESULT_DIR`, so all four slots write one file per attempt. A line that is not a JSON object, or lacks one of the three names, is shown as malformed with its line number rather than dropped. A copy-paste helper for POSIX `sh` with `jq`:
 
 ```sh
 _hook="post-review"                                  # your script's name
@@ -113,7 +113,10 @@ _emit() {                                            # _emit <event> [key=value�
 }
 _emit push_verify ref="$branch" result=ok
 _emit halt reason=approval-not-boolean pr="$pr" next="clear the reservation on PR #$pr, then resume"
+_emit subject id="$item" title="$item_title" summary="modified, +5 -5 in 2 files"
 ```
+
+Once the prelude has finished and the bundle checks out, the box sends `CONTEXT.md` to the host, where it is kept with the attempt as `result/context/CONTEXT.md` and shown under `c` in the live view's OUTPUT, before the agent starts. It is stored like every other result file, so a hook never writes a secret into it.
 
 Before a run starts, every hook path a reachable template declares is checked on this machine — present, a regular file, executable, starting with `#!` — and a run is refused naming the template, the slot and the path. `faber validate` does not do this: a config may be authored where it does not run.
 

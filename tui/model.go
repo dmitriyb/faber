@@ -438,9 +438,10 @@ func runState(a config.RunAudit, rp *failure.Replay) string {
 // not a replay per run. version counts changes, so dependents (the
 // store-wide history) recompute only when something new was journaled.
 type replayCache struct {
-	store   *failure.Store
-	entries map[string]*cacheEntry
-	version int
+	store    *failure.Store
+	entries  map[string]*cacheEntry
+	version  int
+	subjects *subjectCache // attempts' subjects, shared by every view of the store
 }
 
 type cacheEntry struct {
@@ -450,7 +451,7 @@ type cacheEntry struct {
 }
 
 func newReplayCache(store *failure.Store) *replayCache {
-	return &replayCache{store: store, entries: map[string]*cacheEntry{}}
+	return &replayCache{store: store, entries: map[string]*cacheEntry{}, subjects: newSubjectCache()}
 }
 
 // get returns the run's replay, re-reading it only when the journal
@@ -649,6 +650,8 @@ type RunView struct {
 	Stats   map[string]Stats // the history in force, by step name
 	Scope   string           // ScopeAllRuns or ScopeThisRun: what Stats cover, said on screen
 	Err     error            // the config could not be re-derived; the journal still shows
+
+	subjects *subjectCache
 }
 
 // loadRun replays the journal (through the cache), re-derives the IR from
@@ -662,7 +665,7 @@ func loadRun(cache *replayCache, irs *irCache, id string, h History, scope strin
 		return nil, err
 	}
 	store := cache.store
-	v := &RunView{ID: id, Replay: rp, Live: store.RunLive(id), RunDir: store.RunDir(id), Scope: scope}
+	v := &RunView{ID: id, Replay: rp, Live: store.RunLive(id), RunDir: store.RunDir(id), Scope: scope, subjects: cache.subjects}
 	if scope == ScopeThisRun {
 		v.Stats = runStats(rp)
 	} else {
@@ -743,6 +746,22 @@ func outputWindow(runDir, nodeID string, attempt, n int, off *int) (lines []stri
 	end := len(all) - *off
 	start := max(0, end-n)
 	return all[start:end], start
+}
+
+// briefingWindow reads from the top, unlike outputWindow: a briefing is read
+// as a document, a log from its newest line.
+func briefingWindow(runDir, nodeID string, attempt, n int, off *int) (lines []string, above int) {
+	if n <= 0 {
+		return nil, 0
+	}
+	raw, err := os.ReadFile(pipeline.AttemptBriefing(runDir, nodeID, attempt))
+	if err != nil {
+		*off = 0
+		return nil, 0
+	}
+	all := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	*off = clamp(*off, 0, max(0, len(all)-n))
+	return all[*off:min(len(all), *off+n)], *off
 }
 
 // lastAttempt is the attempt number of a step's newest start, or its

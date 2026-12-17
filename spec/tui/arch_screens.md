@@ -142,7 +142,14 @@ over OUTPUT, and the footer.
   expanded and never inside a range; a nested loop with only such an
   iteration draws its rows the same way; not
   reached and absent ranges as one row; generate nodes with their items and
-  the items' own reading order. The status column is the vocabulary of the
+  the items' own reading order — every item the source listed, its title
+  in the note column, `running` while a box under it runs, a node in its
+  first box drawn from its start (a loop node as its loop and started
+  iteration). An iteration row is named `@i <id>` by the first `subject`
+  event among its steps — its settled steps in reading order, then its
+  started ones in the order they started; the
+  subjects are read through a cache keyed by each events file's size and
+  mtime, so a tick reads only what grew. The status column is the vocabulary of the
   report and the stream (ok, FAIL, HALT, not needed, not reached, absent,
   running); the selection is a full reverse-video row; the window scrolls
   to keep it visible.
@@ -183,7 +190,9 @@ over OUTPUT, and the footer.
   bar, STEP and OUTPUT follow a selected step. `+`/`-` zoom the columns
   by powers of two within a level, the window centred on the selected row.
 - **STEP**: breadcrumb, status, reason or since, attempt, duration, usually,
-  outputs, then the hooks' own account of the attempt — its events file,
+  outputs, the attempt's subject (`subject`, `title`, `summary` rows from
+  its newest `subject` event, an empty field left out), then the hooks'
+  own account of the attempt — its events file,
   one row per event: writer, event, fields as `key=value`, a `halt` event
   and a `result=failed` in the FAIL colour, `result=ok` in the ok colour,
   every line the reader refused as `malformed  line N` — taking the room
@@ -192,7 +201,12 @@ over OUTPUT, and the footer.
   the screen is tall enough), the newest rows kept when short. A halt
   event's `next` sentence replaces `resume` on the now strip's
   `failed at … next:`. **OUTPUT**: the newest attempt's `output.log` tail,
-  terminal-sanitized, as the events are. **Both scroll**: `tab` cycles the
+  terminal-sanitized, as the events are; `c` switches it to the attempt's
+  briefing — the `CONTEXT.md` its agent was given, as the box sent it
+  when the bundle loaded — read from its top, the title naming the file
+  (`OUTPUT   attempt 1   CONTEXT.md   c for output.log`), `no briefing
+  captured` when there is none; `c` again returns to the log, and the
+  choice holds across selections. **Both scroll**: `tab` cycles the
   Run screen's focus from the list to STEP to OUTPUT and back (left and
   right keep their meaning on the list, so they do not switch panes here);
   the focused pane's title is drawn in reverse, `j`/`k` and the page keys
@@ -222,7 +236,7 @@ toggles follow (selection on the newest running step, else the first
 problem — one step, the one the now strip names, mapped into whichever
 view is shown; on the timeline the level follows too, down the chain of
 groups to the step's own row, and leaving a level or entering a group
-turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up), `h` switches the history scope, `t`/`w`/`l` switch tree, workflow, timeline,
+turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up), `h` switches the history scope, `c` switches OUTPUT between the log and the briefing (from the list or the focused pane), `t`/`w`/`l` switch tree, workflow, timeline,
 `q` returns to Home — and, with a failed step selected, remembers its
 re-enter command (or the run's resume command) to print on stdout when the
 view exits. The footer is per view and lists every key the view answers

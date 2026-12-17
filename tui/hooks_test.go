@@ -27,10 +27,11 @@ func TestStepShowsHookEvents(t *testing.T) {
 	m.handle(context.Background(), key{r: 'n'})
 	frame := m.render(221, 51).plain()
 	for _, want := range []string{
-		"hooks   attempt 1   2 events   1 malformed line",
+		"hooks   attempt 1   3 events   1 malformed line",
 		"fetch-change", "push_verify", "ref=work/x  result=ok",
 		"checks_read", "attempts=3  pr=17  result=failed",
-		"malformed  line 3: not a JSON object",
+		"malformed  line 4: not a JSON object",
+		"subject   I-1", "title     graph: node editing", "summary   modified by 2026-11-23-format-v1, +5 -5 in 2 files",
 		"failed at review-cycle 2/3 > review   next: resume",
 	} {
 		if !strings.Contains(frame, want) {

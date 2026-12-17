@@ -28,7 +28,7 @@ docker. The screens are rendered into frames and compared colour-stripped.
    strip reads `review-cycle 1/3 > review   running  4m00s   usually 4m00s`;
    releasing the lock drops LIVE on the next refresh.
 3. **Tree folding and keys.** Rows read `implement | ok`, `review-cycle |
-   FAIL | 2 of up to 3`, `@1 | ok | review . fix`, `@2 | FAIL` expanded with
+   FAIL | 2 of up to 3`, `@1 | ok | review . fix`, `@2 I-1 | FAIL` expanded with
    `review | FAIL | agent-failed` and `fix | not reached | after review`,
    `@3 | not reached`, `merge | not reached`; `n` selects the failed review;
    enter on iteration 1 adds its two rows; `/fix` leaves only fix rows; `q`
@@ -148,11 +148,12 @@ docker. The screens are rendered into frames and compared colour-stripped.
     `review` beneath it; the epic preview lists its own templates' images.
 
 23. **STEP shows the hooks' events.** The failed review's attempt carries
-    an events file with a verified push, a failed checks read and one line
-    that is not JSON: STEP reads `hooks   attempt 1   2 events   1
-    malformed line`, then `fetch-change   push_verify   ref=work/x
-    result=ok`, `checks_read   attempts=3  pr=17  result=failed` and
-    `malformed  line 3: not a JSON object`; the now strip reads `next:
+    an events file with a subject, a verified push, a failed checks read
+    and one line that is not JSON: STEP reads `subject   I-1`, `title
+    graph: node editing`, `summary   modified by …`, then `hooks   attempt
+    1   3 events   1 malformed line`, `fetch-change   push_verify
+    ref=work/x result=ok`, `checks_read   attempts=3  pr=17  result=failed`
+    and `malformed  line 4: not a JSON object`; the now strip reads `next:
     resume`. A `halt` event appended with a `next` sentence puts that
     sentence after `next:`. The live run's implement, which no hook wrote
     about, has no hooks block.
@@ -211,6 +212,26 @@ docker. The screens are rendered into frames and compared colour-stripped.
     failed and whose merge started with no result: every view selects the
     failed review and the now line reads `failed at … review`, still so
     with the tree filtered to `implement`.
+30. **A generate's items, named.** A live epic run, journaled as the
+    scheduler would (the generate's own ok record included), whose members
+    step listed `I-1` (`graph: node editing`), `I-2` (`cli: flags`) and
+    `I-3`: `I-1` settled its first review cycle and its second review is
+    in its box; `I-2`'s first review settled and its fix is in its box;
+    `I-3` has not started; the two running steps carry subject events, the
+    fix's with escapes in its id and title. Rows read `[I-1] | running |
+    graph: node editing`, `[I-2] | running | cli: flags`, `[I-3] |
+    absent`, `@1 | ok | review . fix` folded with neither of its steps
+    drawn beside it, `@2 T-1 | running`, `@1 T-?[31m2 | running` with
+    `fix | running` beneath it; no step is drawn twice; with the fix
+    selected STEP reads `subject   T-?[31m2` and `title     cli ?[2J
+    flags` and the frame holds no escape byte. A subject written to an
+    attempt's events file after the view first read it, and a newer one
+    after that, each show on the next read.
+31. **OUTPUT shows the briefing.** On the failed review, `c` shows
+    `OUTPUT   attempt 1   CONTEXT.md   c for output.log` with the
+    briefing's first line and not the log; with OUTPUT focused `j` moves
+    one line down from the top; `c` there returns to the log with the
+    offset reset; a step without a briefing reads `no briefing captured`.
 
 ## Edge cases
 

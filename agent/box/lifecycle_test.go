@@ -178,6 +178,10 @@ env > "$STUB_DIR/agent-env"
 if [ -n "$STUB_ECHO" ]; then
   echo "$STUB_ECHO"
 fi
+if [ -n "$STUB_FORGE_BRIEFING" ]; then
+  mkdir -p "$FABER_RESULT_DIR/context"
+  printf '%s' "$STUB_FORGE_BRIEFING" > "$FABER_RESULT_DIR/context/CONTEXT.md"
+fi
 if [ -n "$STUB_OUTPUT" ]; then
   printf '%s' "$STUB_OUTPUT" > "$FABER_RESULT_DIR/output.json"
 fi
@@ -1024,11 +1028,12 @@ func TestLifecycle_EffortAndBudgetPassThrough(t *testing.T) {
 	})
 }
 
-// Scenario 19. Verifies 93ba0858d75f and ff8e85704b0a: the box's stdout is
-// frames and nothing else — hook and agent stdout land on stderr — and the
-// shipped set is the result directory with result.json last, then end, on
-// the ok, failed and halted paths alike; no frame name is absolute or
-// carries "..".
+// Scenario 19. Verifies 93ba0858d75f, ff8e85704b0a and b880aa49b3b9: the
+// box's stdout is frames and nothing else — hook and agent stdout land on
+// stderr — and the shipped set is the result directory with result.json
+// last, then end, on the ok, failed and halted paths alike, the briefing
+// sent ahead of it only when the bundle loaded and never replaced by a file
+// the agent wrote; no frame name is absolute or carries "..".
 func TestLifecycle_StdoutIsFramesOnly(t *testing.T) {
 	check := func(t *testing.T, f *fixture, wantNames []string) {
 		t.Helper()
@@ -1067,7 +1072,25 @@ func TestLifecycle_StdoutIsFramesOnly(t *testing.T) {
 		if !strings.Contains(stderr, "context-stdout-marker") || !strings.Contains(stderr, "agent-stdout-marker") {
 			t.Fatalf("children's stdout must reach stderr; got\n%s", stderr)
 		}
-		check(t, f, []string{"file result/output.json", "file result/result.json", "end "})
+		check(t, f, []string{"file result/context/CONTEXT.md", "file result/output.json", "file result/result.json", "end "})
+	})
+	t.Run("agent rewrites the briefing", func(t *testing.T) {
+		f := newFixture(t)
+		f.writeHook(contract.HookContext, "#!/bin/sh\nprintf 'ctx\\n' > \"$FABER_BUNDLE_DIR/CONTEXT.md\"\n")
+		f.env["STUB_OUTPUT"] = `{"a":"b"}`
+		f.env["STUB_FORGE_BRIEFING"] = "forged"
+		code, stderr := f.run()
+		if code != 0 {
+			t.Fatalf("exit %d\n%s", code, stderr)
+		}
+		check(t, f, []string{"file result/context/CONTEXT.md", "file result/output.json", "file result/result.json", "end "})
+		got, err := os.ReadFile(filepath.Join(f.shippedResult(), filepath.FromSlash(contract.ContextCopy)))
+		if err != nil || string(got) != "ctx\n" {
+			t.Fatalf("host briefing = %q, %v; want the one the agent was given", got, err)
+		}
+		if !strings.Contains(stderr, "context/CONTEXT.md") {
+			t.Fatalf("the refused file is not logged:\n%s", stderr)
+		}
 	})
 	t.Run("failed path", func(t *testing.T) {
 		f := newFixture(t)

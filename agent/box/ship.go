@@ -105,7 +105,7 @@ func (b *Box) Ship(ctx context.Context) {
 	if b.Env.ResultDir != "" {
 		// No links among the records: the host refuses them there, so a
 		// record could never be read through one.
-		if err := b.Frames.Tree(b.Env.ResultDir, "result", contract.ResultFile, false, skip); err != nil {
+		if err := b.Frames.Tree(b.Env.ResultDir, "result", contract.ResultFile, false, skip, contract.ContextCopy); err != nil {
 			b.Log.ErrorContext(ctx, "ship result dir", "err", err)
 		}
 	}

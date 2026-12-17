@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,6 +116,21 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 			started = append(started, s.StepID)
 		}
 	}
+	iterName := func(i int, prefix string, ids []string) string {
+		name := "@" + strconv.Itoa(i)
+		if preview {
+			return name
+		}
+		for _, id := range started {
+			if strings.HasPrefix(id, prefix) && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+		if s := v.firstSubjectID(ids); s != "" {
+			name += " " + sanitize(s)
+		}
+		return name
+	}
 	var loopRows func(l pipeline.LoopRollup, scope string, indent int)
 	startedIters := func(l pipeline.LoopRollup) (idx []int, ids map[int][]string) {
 		if preview {
@@ -147,7 +163,7 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 	}
 	startedIterRows := func(l pipeline.LoopRollup, i int, ids []string, indent int) {
 		prefix := l.Loop + "@" + strconv.Itoa(i) + "/"
-		ir := row{indent: indent + 1, id: prefix, kind: "iter", name: "@" + strconv.Itoa(i), status: "absent"}
+		ir := row{indent: indent + 1, id: prefix, kind: "iter", name: iterName(i, prefix, append([]string(nil), ids...)), status: "absent"}
 		if liveUnder(prefix) {
 			ir.status = "running"
 		}
@@ -225,7 +241,11 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 				}
 			}
 			expand := open[prefix] || it.Status != pipeline.StateOK || unfinished
-			ir := row{indent: indent + 1, id: prefix, kind: "iter", name: "@" + strconv.Itoa(it.Index), status: statusWord(it.Status)}
+			var ids []string
+			for _, s := range it.Steps {
+				ids = append(ids, s.ID)
+			}
+			ir := row{indent: indent + 1, id: prefix, kind: "iter", name: iterName(it.Index, prefix, ids), status: statusWord(it.Status)}
 			if liveUnder(prefix) {
 				ir.status = "running"
 			}
@@ -236,11 +256,32 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 				continue
 			}
 			rows = append(rows, ir)
+			has := map[string]bool{}
 			for _, s := range it.Steps {
 				rows = append(rows, stepRow(s, prefix, indent+2))
+				has[s.ID] = true
 			}
 			for _, nl := range it.Loops {
 				loopRows(nl, prefix, indent+2)
+				has[nl.Loop] = true
+			}
+			// A generate instance's lines are its results only, so a node of
+			// this iteration still in its first box is drawn from its start.
+			for _, id := range started {
+				rest, ok := strings.CutPrefix(id, prefix)
+				if !ok || has[id] {
+					continue
+				}
+				seg, _, deeper := strings.Cut(rest, "/")
+				if !deeper {
+					rows = append(rows, stepRow(pipeline.StepLine{ID: id, Status: pipeline.StateAbsent}, prefix, indent+2))
+					continue
+				}
+				if name, _, isLoop := config.IterationOf(seg); isLoop && !has[prefix+name] {
+					has[prefix+name] = true
+					inner := prefix + name
+					loopRows(pipeline.LoopRollup{Loop: inner, Bound: v.Bounds[inner], Status: pipeline.StateAbsent, Absent: [2]int{1, v.Bounds[inner]}}, prefix, indent+2)
+				}
 			}
 		}
 		for ; next < len(startIdx); next++ {
@@ -274,11 +315,49 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 		for i := range g.Items {
 			it := &g.Items[i]
 			scope := g.Node + "[" + it.ID + "]/"
-			rows = append(rows, row{indent: 1, id: scope, kind: "item", name: "[" + it.ID + "]", status: statusWord(it.Status), dur: fmtDur(it.Duration)})
+			ir := row{indent: 1, id: scope, kind: "item", name: "[" + it.ID + "]", status: statusWord(it.Status), dur: fmtDur(it.Duration), note: sanitize(it.Title)}
+			if liveUnder(scope) {
+				ir.status = "running"
+			}
+			rows = append(rows, ir)
+			from := len(rows)
 			walk(it.ReadingOrder(), scope, 2)
+			// The rollup knows an instance's nodes only by their results, so
+			// a node still in its first box is drawn from its start.
+			drawn := map[string]bool{}
+			for _, r := range rows[from:] {
+				drawn[r.id] = true
+			}
+			for _, id := range started {
+				if !strings.HasPrefix(id, scope) || drawn[id] || inRolledLoop(rows[from:], id) {
+					continue
+				}
+				seg, _, deeper := strings.Cut(strings.TrimPrefix(id, scope), "/")
+				if name, _, isLoop := config.IterationOf(seg); deeper && isLoop {
+					inner := scope + name
+					loopRows(pipeline.LoopRollup{Loop: inner, Bound: v.Bounds[inner], Status: pipeline.StateAbsent, Absent: [2]int{1, v.Bounds[inner]}}, scope, 2)
+					continue
+				}
+				line := pipeline.StepLine{ID: id, Status: pipeline.StateAbsent}
+				if found, ok := lineByID(v.Report, id); ok {
+					line = *found
+				}
+				rows = append(rows, stepRow(line, scope, 2))
+			}
 		}
 	}
 	return rows
+}
+
+// inRolledLoop reports whether id sits under an iteration or loop the rows
+// already account for, so a started node is not drawn twice.
+func inRolledLoop(rows []row, id string) bool {
+	for _, r := range rows {
+		if (r.kind == "iter" && strings.HasPrefix(id, r.id)) || (r.kind == "loop" && strings.HasPrefix(id, r.id+"@")) {
+			return true
+		}
+	}
+	return false
 }
 
 // previewBody lists a loop body once, from the IR: iteration 1's steps in

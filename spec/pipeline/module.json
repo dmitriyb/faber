@@ -35,7 +35,7 @@
       "preq_id": "296f9fba2c0f",
       "type": "functional",
       "title": "Run reporting",
-      "description": "After the run settles, aggregate the journal into a run report: per-step status, duration, attempts, key output fields, and per-generate-item rollups, printed human-readably in stable config order and emittable as JSON. The report is derived from the journal, never from in-memory state alone."
+      "description": "After the run settles, aggregate the journal into a run report: per-step status, duration, attempts, key output fields, and per-generate-item rollups, printed human-readably in stable config order and emittable as JSON. Once a generate expanded, its rollup lists every item of its source step's output, an item not yet started as absent, and carries an item's title field when it is a non-empty string. The report is derived from the journal, never from in-memory state alone."
     },
     {
       "id": "ae796d2a1503",

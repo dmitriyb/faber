@@ -56,6 +56,22 @@ func (e Event) SortedFieldKeys() []string {
 	return keys
 }
 
+// Subject is what an attempt works on, as its newest subject event names
+// it; every field is the hook's own words, possibly empty.
+type Subject struct {
+	ID, Title, Summary string
+}
+
+// Subject returns the newest subject event's fields, and whether there is one.
+func (ev Events) Subject() (Subject, bool) {
+	for i := len(ev.Events) - 1; i >= 0; i-- {
+		if e := ev.Events[i]; e.Name == EventSubject {
+			return Subject{ID: e.Fields[SubjectID], Title: e.Fields[SubjectTitle], Summary: e.Fields[SubjectSummary]}, true
+		}
+	}
+	return Subject{}, false
+}
+
 // ReadEvents reads the hooks events file at path. A missing file is no
 // events and no error; any other read failure is returned. Lines are never
 // dropped silently: a line that is not a JSON object, lacks ts, hook or

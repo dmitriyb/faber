@@ -7,11 +7,11 @@ STEPS                                    | STEP
   implement                   ok         | review-cycle 2/3 > review
   review-cycle                FAIL       |   status    FAIL
     @1                        ok         |   reason    agent-failed
-    @2                        FAIL       |   attempt   1
+    @2 I-1                    FAIL       |   attempt   1
       review                  FAIL       |   duration  3m00s
-      fix                     not reache |
-    @3                        not reache |   history   1 attempt   all runs of t
-  merge                       not reache |     p50     4m00s
+      fix                     not reache |   subject   I-1
+    @3                        not reache |   title     graph: node editing
+  merge                       not reache |   summary   modified by 2026-11-23-f~
                                          | OUTPUT   attempt 1   output.log
                                          | -------------------------------------
                                          | prelude: fetch-pr #17 ok
@@ -20,5 +20,5 @@ STEPS                                    | STEP
                                          |
                                          |
                                          |
-j/k move -> open <- close tab panes n problem / filter h history p pause
-R resume   t/w/l views   f follow   q back
+j/k move -> open <- close tab panes n problem / filter h history c briefing
+p pause   R resume   t/w/l views   f follow   q back

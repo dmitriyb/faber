@@ -104,9 +104,15 @@ func seedStore(t *testing.T) (*failure.Store, func()) {
 	// and the hooks' own account of that attempt, with one line a hook got wrong
 	events := filepath.Join(pipeline.ResultDir(store.RunDir("20260902-170408-d0feb66b"), "task/review-cycle@2/review", 1), "hooks", "events.jsonl")
 	os.MkdirAll(filepath.Dir(events), 0o755)
-	os.WriteFile(events, []byte(`{"ts":"2026-09-02T19:16:10Z","hook":"fetch-change","event":"push_verify","ref":"work/x","result":"ok"}`+"\n"+
+	os.WriteFile(events, []byte(`{"ts":"2026-09-02T19:16:05Z","hook":"fetch-change","event":"subject","id":"I-1","title":"graph: node editing","summary":"modified by 2026-11-23-format-v1, +5 -5 in 2 files"}`+"\n"+
+		`{"ts":"2026-09-02T19:16:10Z","hook":"fetch-change","event":"push_verify","ref":"work/x","result":"ok"}`+"\n"+
 		`{"ts":"2026-09-02T19:16:40Z","hook":"fetch-change","event":"checks_read","pr":"17","result":"failed","attempts":"3"}`+"\n"+
 		"fetch-change: cannot reach the gate\n"), 0o644)
+
+	// and the briefing its agent was given
+	brief := pipeline.AttemptBriefing(store.RunDir("20260902-170408-d0feb66b"), "task/review-cycle@2/review", 1)
+	os.MkdirAll(filepath.Dir(brief), 0o755)
+	os.WriteFile(brief, []byte("# Review PR #17\n\n## Spec change\n- node: node editing\n"), 0o644)
 
 	// live run
 	live := "20260915-180538-4fc8c4f3"
@@ -243,7 +249,7 @@ func TestTreeFoldingAndKeys(t *testing.T) {
 		"implement | ok |",
 		"review-cycle | FAIL | 2 of up to 3",
 		"  @1 | ok | review . fix",
-		"  @2 | FAIL |",
+		"  @2 I-1 | FAIL |",
 		"    review | FAIL | agent-failed",
 		"    fix | not reached | after review",
 		"@3 | not reached | after review-cycle@2/review",

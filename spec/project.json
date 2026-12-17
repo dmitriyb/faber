@@ -126,7 +126,7 @@
       "id": "22b7aed35041",
       "type": "functional",
       "title": "Live observability",
-      "description": "An operator can see where a run is while it is alive — the running step and since when, whether it is slow against its history, what a ready step waits on, what the box printed, where loops stand against their caps — from a terminal view that reads only the run store, the reporter, and the IR, shows nothing the CLI cannot show, does nothing the CLI cannot do, and inherits the terminal's theme.",
+      "description": "An operator can see where a run is while it is alive — the running step and since when, whether it is slow against its history, what a ready step waits on, what a step works on, what the box printed, where loops stand against their caps — from a terminal view that reads only the run store, the reporter, and the IR, shows nothing the CLI cannot show, does nothing the CLI cannot do, and inherits the terminal's theme.",
       "priority": 3
     }
   ],

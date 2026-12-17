@@ -85,3 +85,34 @@ func TestReadEventsMissingAndBounded(t *testing.T) {
 		t.Errorf("first line numbered %d, want %d", first.Line, n-len(got.Events)+1)
 	}
 }
+
+// Verifies 3fe064781899: the newest subject event names the attempt's
+// subject, a missing field reads empty, and a file without one has none.
+func TestEventsSubjectIsTheNewest(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, HooksEventsFile)
+	os.MkdirAll(filepath.Dir(path), 0o755)
+	write := func(lines ...string) Events {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ev, err := ReadEvents(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	ev := write(
+		`{"ts":"2026-12-17T10:00:00Z","hook":"gather-context","event":"subject","id":"old","title":"first pick","summary":"s1"}`,
+		`{"ts":"2026-12-17T10:00:01Z","hook":"fetch-pr","event":"push_verify","result":"ok"}`,
+		`{"ts":"2026-12-17T10:00:02Z","hook":"gather-context","event":"subject","id":"T-7","title":"graph: node editing"}`,
+	)
+	got, ok := ev.Subject()
+	if !ok || got != (Subject{ID: "T-7", Title: "graph: node editing"}) {
+		t.Fatalf("Subject() = %+v, %v; want the newest, summary empty", got, ok)
+	}
+	if _, ok := write(`{"ts":"2026-12-17T10:00:00Z","hook":"h","event":"decision","id":"x"}`).Subject(); ok {
+		t.Fatal("a file without a subject event reported one")
+	}
+}
