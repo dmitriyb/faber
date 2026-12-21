@@ -150,13 +150,20 @@ docker. The screens are rendered into frames and compared colour-stripped.
 23. **STEP shows the hooks' events.** The failed review's attempt carries
     an events file with a subject, a verified push, a failed checks read
     and one line that is not JSON: STEP reads `subject   I-1`, `title
-    graph: node editing`, `summary   modified by …`, then `hooks   attempt
-    1   3 events   1 malformed line`, `fetch-change   push_verify
-    ref=work/x result=ok`, `checks_read   attempts=3  pr=17  result=failed`
-    and `malformed  line 4: not a JSON object`; the now strip reads `next:
-    resume`. A `halt` event appended with a `next` sentence puts that
-    sentence after `next:`. The live run's implement, which no hook wrote
-    about, has no hooks block.
+    graph: node editing`, `summary   modified by …`, then `hook events
+    3   1 malformed`, `push_verify   from fetch-change   ok`,
+    `checks_read   from fetch-change   FAIL` (the names aligned, no field
+    drawn while folded) and `malformed   line 4: not a JSON object`, and
+    no `attempt` line in the block; the now strip reads `next: resume`.
+    With STEP focused, `enter` on `checks_read` opens it to `attempts   3`
+    and `pr   17`, one per line; a field value longer than the pane wraps
+    onto the next line whole. A `halt` event appended with a `next`
+    sentence puts that sentence after `next:`. The live run's implement,
+    which no hook wrote about, has no hooks block. A hook name of sixteen
+    characters and an event name of twenty-one are drawn whole and apart,
+    with colour on and off; at 30 columns the head continues on the next
+    line with every name whole, at 20 a name longer than the line is split
+    and nothing is lost, and no line is wider than the pane.
 24. **Preflight states.** With a probe that answers every tag with
     `ErrImageInputs: hooks.prelude not found`, Home's images line reads
     `not checked   4 of 4, a hook is missing or broken` and no FAIL appears; with a
@@ -164,12 +171,13 @@ docker. The screens are rendered into frames and compared colour-stripped.
     bake`) it reads `FAIL   4 of 4` with the reason on the rows, the
     template prefix dropped.
 25. **STEP and OUTPUT scroll.** On the failed run with the failed review
-    selected, `tab` focuses STEP (its title in reverse), `j` three times
-    drops three rows from its top and the title reads `3 above`; `tab`
-    again focuses OUTPUT, `k` walks back from the tail and the title says
-    how many lines lie above; `esc` returns the focus to the list; moving
-    the list's cursor resets both offsets; at 24 rows the footer still
-    ends in `q back`.
+    selected, `tab` focuses STEP (its title in reverse) with the cursor on
+    its first line; `j` past the pane's bottom drops rows from its top and
+    the title says how many lie above; `tab` again focuses OUTPUT, `k`
+    walks back from the tail and the title says how many lines lie above;
+    `esc` returns the focus to the list; moving the list's cursor resets
+    both offsets and the STEP cursor; at 24 rows the footer still ends in
+    `q back`.
 
 26. **Home's selection never repeats a line.** Against a config whose
     `cycles` loop holds a nested `review_cycle` loop: a finished ok run
@@ -232,6 +240,43 @@ docker. The screens are rendered into frames and compared colour-stripped.
     briefing's first line and not the log; with OUTPUT focused `j` moves
     one line down from the top; `c` there returns to the log with the
     offset reset; a step without a briefing reads `no briefing captured`.
+
+32. **Hook events by attempt.** A review with `retry: 2` whose first two
+    attempts fail (`agent_exit`) and whose third settles ok, each attempt
+    writing its own events: the title reads `hook events   7 in 3
+    attempts`, then `v attempt 3   3 events   ok` with its three events
+    beneath it, `> attempt 2   2 events   FAIL   agent_exit` and `>
+    attempt 1   2 events   FAIL   agent_exit`, folded; `enter` on attempt
+    1 lists its events. While the third attempt is in its box (starts 1 to
+    3, no result yet) the attempts read `running`, `no result yet`, `no
+    result yet`. A cached adoption in the record's attempt history adds no
+    attempt. A run resumed after the step failed three attempts, its
+    resumed attempt 1 failed and attempt 2 in its box: `hook events   2 in
+    2 attempts`, `attempt 2   running`, `attempt 1   no result yet`, no
+    attempt 3 and no reason from the earlier execution, OUTPUT on attempt
+    2; attempt 2 closed by the operator stays closed when attempt 3
+    starts.
+33. **The flow picks an iteration.** A finished pull-loop epic of eight
+    cycles whose eighth implement reported `done`: the flow opens on
+    `cycles  @8 of 8, up to 45` with implement `ok`, review `not needed`
+    and the nested `review-cycle` reading `not run`; `k` from implement
+    lands on the `cycles` edge; left shows cycle 7 (`@7 of 8`), whose
+    review reads `ok` and whose `review-cycle` reads `@1 of 1, up to 5`;
+    STEP on review names `cycles 7/45 > review-cycle 1/5 > review`; left
+    at `@1` and right at `@8` stay; picking turns follow off, and `f`
+    returns the edge to `@8`. A cycle with two review rounds shows round
+    2, and left on its `review-cycle` edge round 1; picking another cycle
+    returns that edge to its latest. The preview's edges read `x45` and
+    the cursor never lands on one.
+34. **A generate opens to its workflow.** On the Workflow screen of a
+    workflow whose second step is a generate over `task`, enter on the
+    generate row shows `FLOW   <workflow> > tasks (task)` with task's own
+    rows (implement, the review-cycle frame and its body) and the right
+    pane's STEP reading the selected task step; the header still names
+    the workflow the screen was opened on; `t` shows `STEPS   <workflow> >
+    tasks (task)`; `r` prompts to run the screen's workflow; left returns
+    to the two rows with the cursor on the generate, and so do backspace
+    and `esc`, after which `esc` leaves for Home.
 
 ## Edge cases
 

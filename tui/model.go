@@ -765,11 +765,11 @@ func briefingWindow(runDir, nodeID string, attempt, n int, off *int) (lines []st
 }
 
 // lastAttempt is the attempt number of a step's newest start, or its
-// result's attempt, or 1.
+// result's attempt, or 1. Newest in journal order: a resume numbers from 1 again.
 func lastAttempt(rp *failure.Replay, id string) int {
 	n := 0
 	for _, s := range rp.Starts {
-		if s.StepID == id && s.Attempt > n {
+		if s.StepID == id && s.Attempt > 0 {
 			n = s.Attempt
 		}
 	}

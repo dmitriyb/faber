@@ -82,7 +82,9 @@ format-tolerant; only interpretive replay refuses.
    attempt, started}`), the timeline's other half: a result exists only at
    settlement, so without this a step twenty minutes into its box is
    invisible to every journal reader. Replay exposes starts in order; a step
-   whose last start has no later result is running (or died mid-box). A start
+   whose last start has no later result is running (or died mid-box) —
+   later in the journal, not by the result's timing: a result adopted from
+   the cache keeps the timing of the execution that produced it. A start
    keys nothing and is never a resume hit. Additive within format 1.
 7. **Run-end** — appended once per execution when the scheduler returns:
    `{status: settled|aborted|paused, failed count, finished}`. `paused` is

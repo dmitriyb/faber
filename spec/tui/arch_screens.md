@@ -45,8 +45,10 @@ a cursor position).
   `FAILED` by its failed count), wall time (start to the newest record, or
   to now while live), and for a live run its newest running step.
 - **Running since**: the journal's `start` records — a step whose last
-  start has no result finished after it is running (or died mid-box when
-  the run is not live). Derived, never tracked.
+  start has no result written after it in the journal is running (or died
+  mid-box when the run is not live); never by the record's own timing,
+  which an adopted result keeps from the execution that produced it.
+  Derived, never tracked.
 - **Run view**: the replay, the IR re-derived from the header's config path
   the way resume does (a config that no longer loads leaves the IR nil and
   the report journal-only), the reporter with every workflow as a generate
@@ -166,10 +168,18 @@ over OUTPUT, and the footer.
   naming its source, target and bound, with its instances side by side
   beneath it on a run. No edges are drawn: faber workflows are sequences
   with guards and loops, and the only true fan-out is a generate. On a run
-  each loop shows its current iteration (`2 of up to 5`) with the
-  journal's state in the status column, `running` on the live step, and
-  the cursor skips frame edges. The same rows draw the workflow preview
-  with `x5` for the cap and no status column.
+  each frame's body carries the journal's state for one iteration, the
+  latest until another is picked: its opening edge reads `@3 of 8, up to
+  45` (the shown iteration, how many have an executed or started node,
+  the cap), `not run` when none has; the status column holds the state,
+  `running` on the live step. The cursor rests on steps and on a run's
+  opening edges, never on a closing edge; on an opening edge left and
+  right show the previous or next iteration. A nested frame picks within
+  the outer frame's shown iteration, and picking another outer iteration
+  returns the frames inside it to their latest. Picking turns follow off;
+  `f` turns it on and returns every frame to its latest. The same rows
+  draw the workflow preview with `x5` for the cap, no status column, and
+  a cursor that skips every edge.
 - **timeline**: one level at a time, drilled down by id prefix. At the
   top, one row per outermost iteration (`review-cycle@2`) or top-level
   step; a group's bar is the executed attempts' step initials (`X` for a
@@ -192,13 +202,29 @@ over OUTPUT, and the footer.
 - **STEP**: breadcrumb, status, reason or since, attempt, duration, usually,
   outputs, the attempt's subject (`subject`, `title`, `summary` rows from
   its newest `subject` event, an empty field left out), then the hooks'
-  own account of the attempt — its events file,
-  one row per event: writer, event, fields as `key=value`, a `halt` event
-  and a `result=failed` in the FAIL colour, `result=ok` in the ok colour,
-  every line the reader refused as `malformed  line N` — taking the room
-  the error, handoff, re-enter command (`printed on q`) and halt leave
-  (STEP grows to three quarters of the column when there are events and
-  the screen is tall enough), the newest rows kept when short. A halt
+  own account of the step — `hook events` with the count, each event one
+  line (continued on the next when the pane is too narrow, a name longer
+  than the line split, never cut): its name, `from` the hook that wrote it, and its `result` field
+  as a status word (`ok`, `FAIL` for `failed`, the value itself
+  otherwise) in the status colour, folded over its other fields, which
+  open one per line as key and value, keys aligned, a value never cut
+  (a long one wraps under itself); names take the width of the longest;
+  a `halt` event's name in the FAIL colour; every line the reader refused
+  as `malformed   line N: …`. A step with more than one attempt groups
+  its events under one line per attempt, newest first — `attempt 3   3
+  events` and the attempt's outcome: the result record's status for the
+  attempt it names, `FAIL` with the reason for an earlier one in the
+  record's attempt history (entries with no attempt number — deferred,
+  cached — are not attempts), `running` for the live attempt, `no result
+  yet` otherwise; the title then reads `hook events   7 in 3 attempts`.
+  The newest attempt starts open, earlier ones and every event folded;
+  an event with no field but `result` has nothing to open. The block
+  takes the room the error, handoff, re-enter command (`printed on q`)
+  and halt leave (STEP grows to three quarters of the column when there
+  are events and the screen is tall enough); when short it keeps its
+  first lines — the newest attempt's — and its title says how many more
+  lie below (`4 more below`), all of them reachable with STEP focused; no
+  block when no hook wrote anything. A halt
   event's `next` sentence replaces `resume` on the now strip's
   `failed at … next:`. **OUTPUT**: the newest attempt's `output.log` tail,
   terminal-sanitized, as the events are; `c` switches it to the attempt's
@@ -210,8 +236,10 @@ over OUTPUT, and the footer.
   Run screen's focus from the list to STEP to OUTPUT and back (left and
   right keep their meaning on the list, so they do not switch panes here);
   the focused pane's title is drawn in reverse, `j`/`k` and the page keys
-  move it a row or ten, and its title says how much lies above (`STEP
-  3 above`, `OUTPUT   attempt 1   output.log   40 above`). The offsets
+  move it a row or ten — STEP by a line cursor the window keeps in view,
+  `enter` opening or closing the attempt or event under it — and its
+  title says how much lies above (`STEP   3 above`, `OUTPUT   attempt 1
+  output.log   40 above`). The offsets
   reset when the selected step changes or another run opens; `esc` or left
   returns the focus to the list, and `q` leaves the run from any pane with
   the same re-enter command the list prints.
@@ -236,7 +264,7 @@ toggles follow (selection on the newest running step, else the first
 problem — one step, the one the now strip names, mapped into whichever
 view is shown; on the timeline the level follows too, down the chain of
 groups to the step's own row, and leaving a level or entering a group
-turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up), `h` switches the history scope, `c` switches OUTPUT between the log and the briefing (from the list or the focused pane), `t`/`w`/`l` switch tree, workflow, timeline,
+turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up; on the flow, left and right on a loop's opening edge show the previous or next iteration), `h` switches the history scope, `c` switches OUTPUT between the log and the briefing (from the list or the focused pane), `t`/`w`/`l` switch tree, workflow, timeline,
 `q` returns to Home — and, with a failed step selected, remembers its
 re-enter command (or the run's resume command) to print on stdout when the
 view exits. The footer is per view and lists every key the view answers
@@ -271,8 +299,18 @@ itself once; after that the user's fold wins. `tab` moves the cursor to
 the pane, where `j`/`k` walk the block heads (marked `>` closed, `v`
 open), `enter` opens or closes, and `tab` returns to the flow; the footer
 names the keys of whichever side has the cursor. `t`/`w` switch tree and
-workflow, enter on the flow opens a folded body, `r` starts this workflow
-through the same prompt as Home, `q` returns.
+workflow, enter on the flow opens a generate (below), `r` starts this
+workflow through the same prompt as Home, `q` returns.
+
+A generate opens to its workflow: enter on a generate row of the flow
+replaces the rows with the target workflow's own flow, drawn as that
+workflow's preview, and the FLOW title carries the path
+(`FLOW   epic > tasks (task)`, the STEPS title too, the path cut from its
+start when long); a generate inside it opens the same way. Left, `esc`
+and backspace go one level up with the cursor back on the generate row,
+and `esc` leaves the screen only from the top. The
+right pane reads the workflow on screen (its params, structure, needs and
+steps); the header and `r` keep the workflow the screen was opened on.
 
 ## Liveness
 

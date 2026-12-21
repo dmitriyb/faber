@@ -579,3 +579,56 @@ func TestJournalStartRecords(t *testing.T) {
 		t.Errorf("results %d, want 1 (starts key nothing)", len(rp.Results))
 	}
 }
+
+// Verifies af1a4ddf11e0 (scenario 22): a start is ordered against a result
+// by journal line, never by their times.
+func TestJournalRunningByOrder(t *testing.T) {
+	store := NewStore(t.TempDir(), nil)
+	j, err := store.Begin(diamondHeader("run-r"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 9, 2, 19, 4, 8, 0, time.UTC)
+	at := func(min int) Timing {
+		return Timing{Started: t0.Add(time.Duration(min) * time.Minute), Finished: t0.Add(time.Duration(min)*time.Minute + 30*time.Second)}
+	}
+	adopted := okResult(`{"field":"a"}`)
+	adopted.Timing = at(0)
+	early := okResult(`{"field":"b"}`)
+	early.Timing = at(-10)
+	for _, rec := range []any{
+		// a: settled, restarted, crashed, then adopted from the cache
+		StartRecord{StepID: "task/a", Attempt: 1, Started: t0},
+		ResultRecord{StepID: "task/a", InputHash: "h1", Result: adopted},
+		StartRecord{StepID: "task/a", Attempt: 1, Started: t0.Add(5 * time.Minute)},
+		ResultRecord{StepID: "task/a", InputHash: "h1", Result: adopted},
+		// b: its box's clock ten minutes behind the host's
+		StartRecord{StepID: "task/b", Attempt: 1, Started: t0},
+		ResultRecord{StepID: "task/b", InputHash: "h2", Result: early},
+		// c: settled once, then a new attempt in its box
+		StartRecord{StepID: "task/c", Attempt: 1, Started: t0},
+		ResultRecord{StepID: "task/c", InputHash: "h3", Result: okResult(`{"field":"c"}`)},
+		StartRecord{StepID: "task/c", Attempt: 1, Started: t0.Add(-time.Hour)},
+	} {
+		switch r := rec.(type) {
+		case StartRecord:
+			err = j.AppendStart(r)
+		case ResultRecord:
+			err = j.AppendResult(r)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := Load(store.journalPath("run-r"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rp.Running()
+	if len(got) != 1 || got[0].StepID != "task/c" {
+		t.Errorf("running %+v, want task/c only", got)
+	}
+}

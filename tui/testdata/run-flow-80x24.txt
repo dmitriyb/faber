@@ -4,7 +4,7 @@ run   20260902-170408-d0feb66b   FAILED   task   it~ started 19:04   wall 15m00s
 FLOW                                     | STEP
 ---------------------------------------- | -------------------------------------
      implement                           |
-  +- review-cycle  2 of up to 3  until r | review-cycle 2/3 > review
+  +- review-cycle  @2 of 2, up to 3  unt | review-cycle 2/3 > review
   |   > review                           |   status    FAIL
   |     fix             if review.verdic |   reason    agent-failed
   +------------------------------------^ |   attempt   1
@@ -20,5 +20,5 @@ FLOW                                     | STEP
                                          |
                                          |
                                          |
-j/k move tab panes n problem h history c briefing p pause R resume t/w/l views
-f follow   q back
+j/k move <-/-> iteration tab panes n problem h history c briefing p pause
+R resume   t/w/l views   f follow   q back

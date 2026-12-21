@@ -356,10 +356,8 @@ func TestReadKeys(t *testing.T) {
 	}
 }
 
-// Verifies 1d5d7c4db2fe: the flow view reads the IR as the author wrote it
-// — steps in dependency order, guards as "if …" with leaf names, loops as
-// frames with cap and exit — and on a run the current iteration carries
-// the journal's state while the cursor skips frame edges.
+// Verifies 1d5d7c4db2fe: the flow reads the IR as written, the latest
+// iteration carries the state, the cursor rests on opening edges only.
 func TestFlowRows(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
@@ -373,7 +371,7 @@ func TestFlowRows(t *testing.T) {
 	got := strings.Join(lines, "\n")
 	for _, want := range []string{
 		"0|step|implement|||ok|",
-		"0|open|review-cycle|2 of up to 3|until review.verdict == \"approved\"||",
+		"0|open|review-cycle|@2 of 2, up to 3|until review.verdict == \"approved\"||",
 		"1|step|review|||FAIL|",
 		"1|step|fix||if review.verdict == \"changes\"|not reached|",
 		"0|close|",
@@ -385,9 +383,20 @@ func TestFlowRows(t *testing.T) {
 	}
 	m.fsel = 0
 	m.handle(context.Background(), key{r: 'j'})
-	if f := m.frows[m.fsel]; f.kind != "step" || f.name != "review" {
-		t.Errorf("j landed on %+v, want the review step (frame edges are skipped)", f)
+	if f := m.frows[m.fsel]; f.kind != "open" || f.name != "review-cycle" {
+		t.Errorf("j landed on %+v, want the review-cycle opening edge", f)
 	}
+	m.handle(context.Background(), key{r: 'j'})
+	if f := m.frows[m.fsel]; f.kind != "step" || f.name != "review" {
+		t.Errorf("j landed on %+v, want the review step", f)
+	}
+	m.handle(context.Background(), key{r: 'j'})
+	m.handle(context.Background(), key{r: 'j'})
+	if f := m.frows[m.fsel]; f.kind != "step" || f.name != "merge" {
+		t.Errorf("j landed on %+v, want merge (a closing edge is skipped)", f)
+	}
+	m.handle(context.Background(), key{r: 'k'})
+	m.handle(context.Background(), key{r: 'k'})
 	if r := m.selectedRow(); r == nil || r.id != "task/review-cycle@2/review" {
 		t.Errorf("STEP follows the flow cursor: %+v", r)
 	}
@@ -748,8 +757,8 @@ func TestTickDoesNotMoveCursors(t *testing.T) {
 	if m.sel != 2 || m.tsel != 1 {
 		t.Errorf("tick moved cursors: tree %d (want 2), timeline %d (want 1)", m.sel, m.tsel)
 	}
-	if f := m.frows[m.fsel]; f.kind != "step" && f.kind != "gen" {
-		t.Errorf("flow cursor on a frame edge: %+v", f)
+	if f := m.frows[m.fsel]; f.kind != "step" && f.kind != "gen" && f.kind != "open" {
+		t.Errorf("flow cursor on a closing edge: %+v", f)
 	}
 	before := m.fsel
 	m.refresh(context.Background())
@@ -1166,5 +1175,65 @@ func TestNeedsListsTheWorkflowsImages(t *testing.T) {
 	}
 	if !strings.Contains(frame, "images       MISSING") || !names["implement"] || !names["merge"] || !names["list-members"] {
 		t.Errorf("epic NEEDS lacks its templates' images (%v):\n%s", names, frame)
+	}
+}
+
+// Verifies 1d5d7c4db2fe (test_tui scenario 34).
+func TestWorkflowOpensAGenerate(t *testing.T) {
+	store, release := seedStore(t)
+	defer release()
+	m := testModel(t, store)
+	m.openWorkflow("epic")
+	gen := -1
+	for i, f := range m.frows {
+		if f.kind == "gen" && f.name == "tasks" {
+			gen = i
+		}
+	}
+	if gen < 0 {
+		t.Fatalf("no generate row in the epic preview: %+v", m.frows)
+	}
+	m.fsel = gen
+	m.handle(context.Background(), key{name: "enter"})
+	frame := m.render(221, 51).plain()
+	var names []string
+	for _, f := range m.frows {
+		names = append(names, f.kind+":"+f.name)
+	}
+	if got := strings.Join(names, " "); got != "step:implement open:review-cycle step:review step:fix close: step:merge" {
+		t.Errorf("opened generate rows %q, want task's own flow", got)
+	}
+	for _, want := range []string{"FLOW   epic > tasks (task)", "workflow   epic   preview", "STEP   implement   template implement", "esc/<- up"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("opened generate lacks %q:\n%s", want, frame)
+		}
+	}
+	m.handle(context.Background(), key{r: 't'})
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "STEPS   epic > tasks (task)") {
+		t.Errorf("the tree of an opened generate lacks its path:\n%s", frame)
+	}
+	m.handle(context.Background(), key{r: 'w'})
+	m.handle(context.Background(), key{r: 'r'})
+	if m.prompt == nil || !strings.HasPrefix(m.prompt.label, "run epic ") {
+		t.Fatalf("r inside a generate does not run the screen's workflow: %+v", m.prompt)
+	}
+	m.prompt = nil
+	m.handle(context.Background(), key{name: "left"})
+	if m.run.ID != "epic" || m.fsel != gen || strings.Contains(m.render(221, 51).plain(), "FLOW   epic >") {
+		t.Errorf("left did not come back to the generate: run %s fsel %d", m.run.ID, m.fsel)
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	m.handle(context.Background(), key{r: 0x7f})
+	if m.run.ID != "epic" || m.fsel != gen {
+		t.Errorf("backspace did not come back to the generate: run %s fsel %d", m.run.ID, m.fsel)
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	m.handle(context.Background(), key{name: "esc"})
+	if m.screen != "run" || m.run.ID != "epic" || m.fsel != gen {
+		t.Errorf("esc inside a generate left the screen: screen %s run %s fsel %d", m.screen, m.run.ID, m.fsel)
+	}
+	m.handle(context.Background(), key{name: "esc"})
+	if m.screen != "home" {
+		t.Errorf("esc at the top did not leave for Home: %s", m.screen)
 	}
 }

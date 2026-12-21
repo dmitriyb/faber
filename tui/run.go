@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,7 +64,7 @@ func renderRun(f *frame, st style, m *model) {
 		id = r.id
 	}
 	if m.scrolled != "" && id != m.scrolled {
-		m.soff, m.ooff = 0, 0
+		m.soff, m.ooff, m.scur = 0, 0, 0
 	}
 	m.scrolled = id
 	// STEP takes the larger share when the hooks wrote about the attempt;
@@ -84,7 +85,11 @@ func renderRun(f *frame, st style, m *model) {
 func renderWorkflow(f *frame, st style, m *model) {
 	w, h := f.w, f.h
 	v := m.run
-	hdr := st.chrome("workflow") + "   " + st.ident(v.ID) + "   " + st.dim("preview: the flow before any run")
+	root := m.wroot
+	if root == "" {
+		root = v.ID
+	}
+	hdr := st.chrome("workflow") + "   " + st.ident(root) + "   " + st.dim("preview: the flow before any run")
 	path := displayPath(m.project.Path)
 	f.put(0, pad(hdr, w-vis(path))+st.dim(path))
 	f.put(1, st.rule(w))
@@ -264,7 +269,11 @@ func leaf(id string) string { return id[strings.LastIndex(id, "/")+1:] }
 // treePane renders the STEPS rows with the selection highlighted and the
 // window scrolled to keep it visible.
 func treePane(st style, m *model, w, h int) []string {
-	out := []string{st.chrome("STEPS"), st.rule(w), st.dim(cols([]string{"", "step", "status", "duration", ""}, []int{2, 28, 13, 10, 1}))}
+	title := st.chrome("STEPS")
+	if p := m.flowPath(); p != "" {
+		title += "   " + st.ident(tail(p, w-9))
+	}
+	out := []string{title, st.rule(w), st.dim(cols([]string{"", "step", "status", "duration", ""}, []int{2, 28, 13, 10, 1}))}
 	rows := m.rows
 	avail := h - len(out)
 	start := 0
@@ -310,7 +319,7 @@ func stepPane(st style, m *model, w, h int) []string {
 		if r != nil {
 			out = append(out, st.ident(crumb(r.id, v.Replay.Header.Workflow, v.Bounds)), "", st.dim("  select a step for its details"))
 		}
-		return padRows(out, h)
+		return stepWindow(st, m, plain(out), w, h)
 	}
 	wf := v.Replay.Header.Workflow
 	out = append(out, st.ident(crumb(r.id, wf, v.Bounds)))
@@ -374,86 +383,441 @@ func stepPane(st style, m *model, w, h int) []string {
 	if m.rfocus == "step" || m.soff > 0 {
 		avail = 1 << 20 // every event row exists to scroll through
 	}
-	out = append(out, hooksBlock(st, m, r.id, avail, w)...)
-	rows := append(out, tail...)
-	// scroll: the title and rule stay, the body drops m.soff rows
-	body := rows[2:]
-	m.soff = clamp(m.soff, 0, max(0, len(body)-1))
-	if m.soff > 0 {
-		rows[0] += st.dim(fmt.Sprintf("   %d above", m.soff))
-	}
-	return padRows(append(rows[:2:2], body[m.soff:]...), h)
+	rows := plain(out)
+	rows = append(rows, hooksBlock(st, m, r.id, avail, w)...)
+	rows = append(rows, plain(tail)...)
+	return stepWindow(st, m, rows, w, h)
 }
 
-// hooksBlock is the attempt's hooks events file as the hooks wrote it:
-// one row per event — writer, event, then the fields as key=value — with
-// a halt event and a failed result in the FAIL colour, an ok result in the
-// ok colour, and every line the reader refused shown as malformed with its
-// line number. Nothing when no hook wrote anything.
-func hooksBlock(st style, m *model, id string, avail, w int) []string {
-	attempt := lastAttempt(m.run.Replay, id)
-	ev, err := pipeline.AttemptEvents(m.run.RunDir, id, attempt)
-	if err != nil {
-		return []string{"", st.chrome("hooks"), "  " + st.dim(trunc(sanitize(err.Error()), w-2))}
-	}
-	if len(ev.Events) == 0 && len(ev.Malformed) == 0 {
-		return nil
-	}
-	type row struct {
-		line int
-		text string
-	}
-	var rows []row
-	for _, e := range ev.Events {
-		name := sanitize(e.Name)
-		if e.Name == contract.EventHalt {
-			name = st.wrap(sgrRed, name)
+type sline struct {
+	text string
+	key  string
+	open bool // a head's fold as drawn, which enter flips
+}
+
+// seg is one piece of a head line and how to colour it.
+type seg struct {
+	s     string
+	paint func(string) string
+}
+
+// fitHead keeps a head line within w without cutting a name: the aligned
+// line when it fits, else piece after piece under cont, a long one split.
+func fitHead(lead, cont string, segs []seg, w int) []string {
+	width := vis(lead)
+	for i, sg := range segs {
+		width += len(sg.s)
+		if i > 0 {
+			width += 3
 		}
-		var parts []string
-		for _, k := range e.SortedFieldKeys() {
-			kv := sanitize(k) + "=" + sanitize(e.Fields[k])
-			if k == contract.EventResult {
-				switch e.Fields[k] {
-				case contract.ResultOK:
-					kv = st.wrap(sgrGreen, kv)
-				case contract.ResultFailed:
-					kv = st.wrap(sgrRed, kv)
-				}
+	}
+	for _, aligned := range []bool{true, false} {
+		if !aligned {
+			// alignment is padding: drop it before giving up the one line
+			width = vis(lead) + 3*(len(segs)-1)
+			for _, sg := range segs {
+				width += len(strings.TrimRight(sg.s, " "))
 			}
-			parts = append(parts, kv)
 		}
-		rows = append(rows, row{e.Line, cols([]string{"  " + st.ident(sanitize(e.Hook)), name, strings.Join(parts, "  ")}, []int{18, 20, w - 38})})
+		if width <= w {
+			parts := make([]string, len(segs))
+			for i, sg := range segs {
+				text := sg.s
+				if !aligned || i == len(segs)-1 {
+					text = strings.TrimRight(text, " ")
+				}
+				parts[i] = sg.paint(text)
+			}
+			return []string{lead + strings.Join(parts, "   ")}
+		}
 	}
-	for _, bad := range ev.Malformed {
-		rows = append(rows, row{bad.Line, "  " + st.wrap(sgrRed, "malformed") + st.dim(fmt.Sprintf("  line %d: %s", bad.Line, trunc(sanitize(bad.Err), w-24)))})
+	var out []string
+	cur, curW, start := lead, vis(lead), true
+	for _, sg := range segs {
+		text := strings.TrimRight(sg.s, " ")
+		if !start && curW+3+len(text) > w {
+			out = append(out, cur)
+			cur, curW, start = cont, len(cont), true
+		}
+		if !start {
+			cur, curW = cur+"   ", curW+3
+		}
+		for len(text) > w-curW && w-curW > 0 {
+			room := w - curW
+			out = append(out, cur+sg.paint(text[:room]))
+			text = text[room:]
+			cur, curW = cont, len(cont)
+		}
+		cur, curW, start = cur+sg.paint(text), curW+len(text), false
 	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].line < rows[j].line })
-	if avail < 3 {
-		return nil
+	return append(out, cur)
+}
+
+// tail keeps the end of a path, where the level on screen is.
+func tail(s string, n int) string {
+	if n < 2 || len(s) <= n {
+		return s
 	}
-	title := st.chrome("hooks") + st.dim(fmt.Sprintf("   attempt %d   %s", attempt, plural(len(ev.Events), "event")))
-	if len(ev.Malformed) > 0 {
-		title += "   " + st.wrap(sgrRed, plural(len(ev.Malformed), "malformed line"))
+	return "~" + s[len(s)-n+1:]
+}
+
+// chunks splits s into pieces of at most n bytes; an empty s is one piece.
+func chunks(s string, n int) []string {
+	out := []string{}
+	for len(s) > n {
+		out = append(out, s[:n])
+		s = s[n:]
 	}
-	if ev.Truncated {
-		title += st.dim("   oldest not read")
-	}
-	if n := avail - 2; len(rows) > n {
-		title += st.dim(fmt.Sprintf("   %d earlier not shown", len(rows)-n))
-		rows = rows[len(rows)-n:]
-	}
-	out := []string{"", title}
-	for _, r := range rows {
-		out = append(out, r.text)
+	return append(out, s)
+}
+
+func (l sline) blank() bool { return strings.TrimSpace(stripSGR(l.text)) == "" }
+
+func plain(lines []string) []sline {
+	out := make([]sline, len(lines))
+	for i, l := range lines {
+		out[i] = sline{text: l}
 	}
 	return out
 }
 
-// hasEvents reports whether a hook wrote anything about the step's newest
-// attempt.
+// The lines stay on the model because enter reads the head under the
+// cursor after the frame is drawn.
+func stepWindow(st style, m *model, rows []sline, w, h int) []string {
+	head, body := rows[:2], rows[2:]
+	bh := max(1, h-2)
+	if m.rfocus == "step" {
+		m.scur = settleCursor(m.slines, body, m.scur)
+	}
+	m.slines = body
+	if m.rfocus == "step" {
+		if m.scur < m.soff {
+			m.soff = m.scur
+		}
+		if m.scur >= m.soff+bh {
+			m.soff = m.scur - bh + 1
+		}
+	}
+	m.soff = clamp(m.soff, 0, max(0, len(body)-1))
+	title := head[0].text
+	if m.soff > 0 {
+		title += st.dim(fmt.Sprintf("   %d above", m.soff))
+	}
+	out := []string{title, head[1].text}
+	for i := m.soff; i < len(body) && i-m.soff < bh; i++ {
+		line := body[i].text
+		if m.rfocus == "step" && i == m.scur {
+			line = st.rev(pad(stripSGR(line), w))
+		}
+		out = append(out, line)
+	}
+	return padRows(out, h)
+}
+
+// settleCursor keeps the cursor under the head it was under when lines above
+// came or went (a live attempt's events), and off a blank line.
+func settleCursor(old, body []sline, cur int) int {
+	at := map[string]int{}
+	for j, l := range body {
+		if l.key != "" {
+			at[l.key] = j
+		}
+	}
+	for i := min(cur, len(old)-1); i >= 0; i-- {
+		j, ok := at[old[i].key]
+		if old[i].key == "" || !ok {
+			continue
+		}
+		if body[j].open == old[i].open {
+			cur = j + cur - i // what lay under the head lies there still
+		} else {
+			cur = j
+		}
+		break
+	}
+	cur = clamp(cur, 0, max(0, len(body)-1))
+	for cur < len(body)-1 && body[cur].blank() {
+		cur++
+	}
+	return cur
+}
+
+type hookAttempt struct {
+	n       int
+	ev      contract.Events
+	err     error
+	outcome string // ok | FAIL | HALT | running | no result yet
+	reason  string
+}
+
+// The result record is written once, when the step settles, with the failed
+// attempts before it; its entries without a number (defer, cached) are not attempts.
+func (m *model) hookAttempts(id string) []hookAttempt {
+	if atts, ok := m.hmemo[id]; ok {
+		return atts
+	}
+	atts := m.readAttempts(id)
+	if m.hmemo != nil {
+		m.hmemo[id] = atts
+	}
+	return atts
+}
+
+func (m *model) readAttempts(id string) []hookAttempt {
+	v := m.run
+	seen := map[int]bool{}
+	var ns []int
+	note := func(n int) {
+		if n > 0 && !seen[n] {
+			seen[n] = true
+			ns = append(ns, n)
+		}
+	}
+	// A resume numbers from 1 again: only the newest series of starts is this
+	// execution's, and while it has an unfinished start the record is an older one's.
+	var starts []failure.StartRecord
+	for _, s := range v.Replay.Starts {
+		if s.StepID == id {
+			if s.Attempt == 1 {
+				starts = starts[:0]
+			}
+			starts = append(starts, s)
+		}
+	}
+	for _, s := range starts {
+		note(s.Attempt)
+	}
+	rec, hasRec := v.Replay.LastByStep[id]
+	for _, run := range v.Running {
+		if run.Step == id {
+			hasRec = false
+		}
+	}
+	if hasRec {
+		note(rec.Result.Attempt)
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(ns)))
+	var out []hookAttempt
+	for _, n := range ns {
+		a := hookAttempt{n: n, outcome: "no result yet"}
+		a.ev, a.err = pipeline.AttemptEvents(v.RunDir, id, n)
+		switch {
+		case hasRec && rec.Result.Attempt == n:
+			switch rec.Result.Status {
+			case failure.StatusOK:
+				a.outcome = "ok"
+			case failure.StatusFailed:
+				a.outcome = "FAIL"
+				if rec.Result.Error != nil {
+					a.reason = rec.Result.Error.Reason
+				}
+			case failure.StatusHalted:
+				a.outcome = "HALT"
+				if rec.Result.Halt != nil {
+					a.reason = rec.Result.Halt.Reason
+				}
+			}
+		default:
+			for _, h := range rec.Result.Attempts {
+				if hasRec && h.Attempt == n {
+					a.outcome = "FAIL"
+					if h.Error != nil {
+						a.reason = h.Error.Reason
+					}
+				}
+			}
+			for _, run := range v.Running {
+				if v.Live && run.Step == id && run.Attempt == n {
+					a.outcome = "running"
+				}
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// Short of room the block keeps its first lines, the newest attempt's: the
+// rest is a scroll away once STEP has the focus.
+func hooksBlock(st style, m *model, id string, avail, w int) []sline {
+	atts := m.hookAttempts(id)
+	total, bad, truncated, wrote := 0, 0, false, false
+	nameW, hookW := 0, 0
+	for _, a := range atts {
+		total += len(a.ev.Events)
+		bad += len(a.ev.Malformed)
+		truncated = truncated || a.ev.Truncated
+		wrote = wrote || a.err != nil || len(a.ev.Events) > 0 || len(a.ev.Malformed) > 0
+		for _, e := range a.ev.Events {
+			nameW = max(nameW, len(sanitize(e.Name)))
+			hookW = max(hookW, len(sanitize(e.Hook)))
+		}
+	}
+	if !wrote || avail < 3 {
+		return nil
+	}
+	if m.hopen == nil {
+		m.hopen = map[string]bool{}
+	}
+	isOpen := func(key string, byDefault bool) bool {
+		if v, ok := m.hopen[key]; ok {
+			return v
+		}
+		return byDefault
+	}
+	mark := func(open bool) string {
+		if open {
+			return st.dim("v")
+		}
+		return st.dim(">")
+	}
+	var lines []sline
+	attempt := func(a hookAttempt, indent string) {
+		if a.err != nil {
+			lines = append(lines, sline{text: indent + "  " + st.dim(trunc(sanitize(a.err.Error()), w-len(indent)-2))})
+		}
+		type item struct {
+			line int
+			e    *contract.Event
+			bad  *contract.Malformed
+		}
+		var items []item
+		for i := range a.ev.Events {
+			items = append(items, item{line: a.ev.Events[i].Line, e: &a.ev.Events[i]})
+		}
+		for i := range a.ev.Malformed {
+			items = append(items, item{line: a.ev.Malformed[i].Line, bad: &a.ev.Malformed[i]})
+		}
+		sort.Slice(items, func(i, j int) bool { return items[i].line < items[j].line })
+		for _, it := range items {
+			if it.bad != nil {
+				lines = append(lines, sline{text: indent + "  " + st.wrap(sgrRed, "malformed") + st.dim(trunc(fmt.Sprintf("   line %d: %s", it.bad.Line, sanitize(it.bad.Err)), max(10, w-len(indent)-14)))})
+				continue
+			}
+			e := it.e
+			var keys []string
+			for _, k := range e.SortedFieldKeys() {
+				if k != contract.EventResult {
+					keys = append(keys, k)
+				}
+			}
+			key := fmt.Sprintf("%s|a%d|e%d", id, a.n, e.Line)
+			open := len(keys) > 0 && isOpen(key, false)
+			head := " "
+			if len(keys) > 0 {
+				head = mark(open)
+			}
+			paintName := st.ident
+			if e.Name == contract.EventHalt {
+				paintName = func(s string) string { return st.wrap(sgrRed, s) }
+			}
+			segs := []seg{{pad(sanitize(e.Name), nameW), paintName}, {"from " + pad(sanitize(e.Hook), hookW), st.dim}}
+			if r, ok := e.Fields[contract.EventResult]; ok {
+				word := sanitize(r)
+				switch r {
+				case contract.ResultOK:
+					word = "ok"
+				case contract.ResultFailed:
+					word = "FAIL"
+				}
+				segs = append(segs, seg{word, st.status})
+			}
+			for i, text := range fitHead(indent+head+" ", indent+"    ", segs, w) {
+				sl := sline{text: text}
+				if i == 0 && len(keys) > 0 {
+					sl.key, sl.open = key, open
+				}
+				lines = append(lines, sl)
+			}
+			if !open {
+				continue
+			}
+			keyW := 0
+			for _, k := range keys {
+				keyW = max(keyW, len(sanitize(k)))
+			}
+			lead := indent + "      "
+			if w-len(lead) < 12 {
+				lead = "  " // the indent would leave no room for the value
+			}
+			room := w - len(lead) - keyW - 3
+			for _, k := range keys {
+				val := sanitize(e.Fields[k])
+				if room < 10 {
+					for _, l := range chunks(sanitize(k), max(1, w-len(lead))) {
+						lines = append(lines, sline{text: lead + st.dim(l)})
+					}
+					for _, l := range chunks(val, max(1, w-len(lead)-2)) {
+						lines = append(lines, sline{text: lead + "  " + l})
+					}
+					continue
+				}
+				for i, l := range chunks(val, room) {
+					label := strings.Repeat(" ", keyW)
+					if i == 0 {
+						label = st.dim(pad(sanitize(k), keyW))
+					}
+					lines = append(lines, sline{text: lead + label + "   " + l})
+				}
+			}
+		}
+	}
+	count := strconv.Itoa(total)
+	if len(atts) > 1 {
+		count += " in " + plural(len(atts), "attempt")
+	}
+	tsegs := []seg{{"hook events", st.chrome}, {count, st.dim}}
+	if bad > 0 {
+		tsegs = append(tsegs, seg{fmt.Sprintf("%d malformed", bad), func(s string) string { return st.wrap(sgrRed, s) }})
+	}
+	if truncated {
+		tsegs = append(tsegs, seg{"oldest not read", st.dim})
+	}
+	if len(atts) == 1 {
+		attempt(atts[0], "  ")
+	} else {
+		for i, a := range atts {
+			key := fmt.Sprintf("%s|a%d", id, a.n)
+			open := isOpen(key, i == 0)
+			count := plural(len(a.ev.Events), "event")
+			if len(a.ev.Malformed) > 0 {
+				count += fmt.Sprintf("   %d malformed", len(a.ev.Malformed))
+			}
+			segs := []seg{{fmt.Sprintf("attempt %d", a.n), st.ident}, {count, st.dim}, {a.outcome, st.status}}
+			if a.reason != "" {
+				segs = append(segs, seg{sanitize(a.reason), st.dim})
+			}
+			for j, text := range fitHead("  "+mark(open)+" ", "      ", segs, w) {
+				sl := sline{text: text}
+				if j == 0 {
+					sl.key, sl.open = key, open
+				}
+				lines = append(lines, sl)
+			}
+			if open {
+				attempt(a, "    ")
+			}
+		}
+	}
+	if n := avail - 2; len(lines) > n {
+		tsegs = append(tsegs, seg{fmt.Sprintf("%d more below", len(lines)-n), st.dim})
+		lines = lines[:n]
+	}
+	out := []sline{{}}
+	for _, t := range fitHead("", "  ", tsegs, w) {
+		out = append(out, sline{text: t})
+	}
+	return append(out, lines...)
+}
+
+// STEP grows for any attempt's events, not only the newest's.
 func (m *model) hasEvents(id string) bool {
-	ev, err := pipeline.AttemptEvents(m.run.RunDir, id, lastAttempt(m.run.Replay, id))
-	return err == nil && (len(ev.Events) > 0 || len(ev.Malformed) > 0)
+	for _, a := range m.hookAttempts(id) {
+		if a.err == nil && (len(a.ev.Events) > 0 || len(a.ev.Malformed) > 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // haltNext is the operator's next step as the failed step's own halt event

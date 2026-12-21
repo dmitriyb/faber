@@ -14,10 +14,7 @@ import (
 	"github.com/dmitriyb/faber/pipeline"
 )
 
-// Verifies f392ecd71cd1 and 3fe064781899: STEP shows the attempt's hooks
-// events as the hooks wrote them — writer, event, fields as key=value, a
-// failed result and a malformed line called out — and a halt event's next
-// sentence takes the place of `resume` on the now strip.
+// Verifies f392ecd71cd1 and 3fe064781899 (test_tui scenario 23).
 func TestStepShowsHookEvents(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
@@ -27,16 +24,36 @@ func TestStepShowsHookEvents(t *testing.T) {
 	m.handle(context.Background(), key{r: 'n'})
 	frame := m.render(221, 51).plain()
 	for _, want := range []string{
-		"hooks   attempt 1   3 events   1 malformed line",
-		"fetch-change", "push_verify", "ref=work/x  result=ok",
-		"checks_read", "attempts=3  pr=17  result=failed",
-		"malformed  line 4: not a JSON object",
+		"hook events   3   1 malformed",
+		"> push_verify   from fetch-change   ok",
+		"> checks_read   from fetch-change   FAIL",
+		"malformed   line 4: not a JSON object",
 		"subject   I-1", "title     graph: node editing", "summary   modified by 2026-11-23-format-v1, +5 -5 in 2 files",
 		"failed at review-cycle 2/3 > review   next: resume",
 	} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("STEP lacks %q:\n%s", want, frame)
 		}
+	}
+	for _, folded := range []string{"pr=17", "attempts", "ref=work/x", "hooks   attempt"} {
+		if strings.Contains(frame, folded) {
+			t.Errorf("folded STEP shows %q:\n%s", folded, frame)
+		}
+	}
+
+	m.handle(context.Background(), key{r: '\t'})
+	m.render(221, 51)
+	for i := 0; i < len(m.slines) && !strings.HasSuffix(m.slines[m.scur].key, "|e3"); i++ {
+		m.handle(context.Background(), key{r: 'j'})
+		m.render(221, 51)
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	frame = m.render(221, 51).plain()
+	if !strings.Contains(frame, "v checks_read   from fetch-change   FAIL") || !regexp.MustCompile(`\n.*\|         attempts   3 *\n.*\|         pr         17 *\n`).MatchString(frame) {
+		t.Errorf("enter did not open checks_read to its fields:\n%s", frame)
+	}
+	if !strings.Contains(frame, "j/k move   enter open/close   pgup/pgdn page   tab next pane   esc/<- list   q back") {
+		t.Errorf("footer for a focused STEP:\n%s", frame)
 	}
 
 	events := filepath.Join(pipeline.ResultDir(store.RunDir("20260902-170408-d0feb66b"), "task/review-cycle@2/review", 1), "hooks", "events.jsonl")
@@ -47,7 +64,7 @@ func TestStepShowsHookEvents(t *testing.T) {
 	f.WriteString(`{"ts":"2026-09-02T19:17:00Z","hook":"post-review","event":"halt","reason":"approval-not-boolean","next":"clear the reservation on PR 17, then resume"}` + "\n")
 	f.Close()
 	frame = m.render(221, 51).plain()
-	for _, want := range []string{"next: clear the reservation on PR 17, then resume", "post-review", "halt", "reason=approval-not-boolean"} {
+	for _, want := range []string{"next: clear the reservation on PR 17, then resume", "> halt          from post-review"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("after a halt event, STEP lacks %q:\n%s", want, frame)
 		}
@@ -56,8 +73,59 @@ func TestStepShowsHookEvents(t *testing.T) {
 	// a step no hook wrote about has no hooks block
 	m.openRun("20260915-180538-4fc8c4f3")
 	m.sel = 0
-	if frame := m.render(221, 51).plain(); strings.Contains(frame, "hooks   attempt") {
+	if frame := m.render(221, 51).plain(); strings.Contains(frame, "hook events") {
 		t.Errorf("live run's implement has no events file, yet:\n%s", frame)
+	}
+}
+
+// Verifies f392ecd71cd1 (test_tui scenario 23, edge): long names and values
+// are never cut, coloured or not.
+func TestHookEventsAreNeverCut(t *testing.T) {
+	store, release := seedStore(t)
+	defer release()
+	sha := strings.Repeat("f5b958a5b14b98a0c82e", 2)
+	long := strings.Repeat("0123456789", 12)
+	events := filepath.Join(pipeline.ResultDir(store.RunDir("20260902-170408-d0feb66b"), "task/review-cycle@2/review", 1), "hooks", "events.jsonl")
+	if err := os.WriteFile(events, []byte(`{"ts":"2026-09-02T19:16:05Z","hook":"finish-implement","event":"thread_resolve_verify","resolved":"4","result":"ok"}`+"\n"+
+		`{"ts":"2026-09-02T19:16:06Z","hook":"finish-implement","event":"push_verify","ref":"work/x","sha":"`+sha+`","note":"`+long+`"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, color := range []bool{false, true} {
+		for _, w := range []int{60, 30, 20} {
+			m := testModel(t, store)
+			m.st = style{color: color}
+			m.openRun("20260902-170408-d0feb66b")
+			m.sel = 0
+			m.handle(context.Background(), key{r: 'n'})
+			m.hopen["task/review-cycle@2/review|a1|e2"] = true
+			var text []string
+			for _, l := range hooksBlock(m.st, m, "task/review-cycle@2/review", 1<<20, w) {
+				plainText := stripSGR(l.text)
+				if len(plainText) > w {
+					t.Errorf("color %v width %d: line wider than the pane: %q", color, w, plainText)
+				}
+				text = append(text, plainText)
+			}
+			got := strings.Join(text, "\n")
+			if w == 60 && !strings.Contains(got, "  > thread_resolve_verify   from finish-implement   ok\n") {
+				t.Errorf("color %v: the aligned head line:\n%s", color, got)
+			}
+			if w == 20 && !strings.Contains(got, "\n        note\n          0123") {
+				t.Errorf("color %v: with no room for a key column the key is not on its own line:\n%s", color, got)
+			}
+			flat := strings.ReplaceAll(strings.ReplaceAll(got, "\n", ""), " ", "")
+			for _, whole := range []string{"thread_resolve_verify", "from finish-implement", "push_verify"} {
+				// a name longer than the line itself can only be split, never dropped
+				if (w >= 30 && !strings.Contains(got, whole)) || !strings.Contains(flat, strings.ReplaceAll(whole, " ", "")) {
+					t.Errorf("color %v width %d: %q cut:\n%s", color, w, whole, got)
+				}
+			}
+			for _, whole := range []string{sha, long} {
+				if !strings.Contains(flat, whole) {
+					t.Errorf("color %v width %d: a value was cut:\n%s", color, w, got)
+				}
+			}
+		}
 	}
 }
 
@@ -184,10 +252,7 @@ func TestImageRowWhenTheDaemonIsUnreachable(t *testing.T) {
 	}
 }
 
-// Verifies 1d5d7c4db2fe: STEP and OUTPUT scroll — tab focuses STEP, j drops
-// rows from its top and the title says how many; tab again focuses OUTPUT,
-// k walks back from the tail; esc returns the focus to the list; moving the
-// list resets both; the narrow footer still ends in q back.
+// Verifies 1d5d7c4db2fe (test_tui scenario 25).
 func TestStepAndOutputScroll(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
@@ -208,15 +273,38 @@ func TestStepAndOutputScroll(t *testing.T) {
 	if m.rfocus != "step" {
 		t.Fatalf("tab did not focus STEP: %q", m.rfocus)
 	}
-	for i := 0; i < 3; i++ {
+	m.render(221, 51)
+	first := 0
+	for m.slines[first].blank() {
+		first++
+	}
+	if m.scur != first || m.soff != 0 {
+		t.Fatalf("focused STEP starts at cursor %d offset %d, want %d 0 (its first line with text)", m.scur, m.soff, first)
+	}
+	for i := 0; i < 60; i++ { // a screen short enough that STEP must scroll
 		m.handle(context.Background(), key{r: 'j'})
+		m.render(221, 30)
+		if m.slines[m.scur].blank() {
+			t.Fatalf("the cursor rests on a blank line %d", m.scur)
+		}
 	}
-	frame := m.render(221, 51).plain()
-	if m.soff != 3 || !strings.Contains(frame, " STEP    3 above") {
-		t.Errorf("STEP did not scroll: soff %d\n%s", m.soff, frame)
+	for i := 0; i < 60; i++ {
+		m.handle(context.Background(), key{r: 'k'})
+		m.render(221, 30)
+		if m.slines[m.scur].blank() {
+			t.Fatalf("the cursor rests on a blank line %d going up", m.scur)
+		}
 	}
-	if !strings.Contains(frame, "j/k scroll   pgup/pgdn page   tab next pane   esc/<- list   q back") {
-		t.Errorf("footer for a focused pane:\n%s", frame)
+	if m.scur != first {
+		t.Errorf("k back up stops at %d, want %d", m.scur, first)
+	}
+	for i := 0; i < 60; i++ {
+		m.handle(context.Background(), key{r: 'j'})
+		m.render(221, 30)
+	}
+	frame := m.render(221, 30).plain()
+	if m.soff == 0 || m.scur != len(m.slines)-1 || !strings.Contains(frame, fmt.Sprintf(" STEP    %d above", m.soff)) {
+		t.Errorf("STEP did not scroll with its cursor: cursor %d of %d, soff %d\n%s", m.scur, len(m.slines), m.soff, frame)
 	}
 	m.handle(context.Background(), key{r: '\t'})
 	if m.rfocus != "output" {
@@ -234,8 +322,8 @@ func TestStepAndOutputScroll(t *testing.T) {
 	}
 	m.handle(context.Background(), key{r: 'k'})
 	m.render(221, 51)
-	if m.soff != 0 || m.ooff != 0 {
-		t.Errorf("moving the list did not reset the offsets: %d %d", m.soff, m.ooff)
+	if m.soff != 0 || m.ooff != 0 || m.scur != 0 {
+		t.Errorf("moving the list did not reset the offsets: %d %d %d", m.soff, m.ooff, m.scur)
 	}
 	m.handle(context.Background(), key{r: '\t'})
 	if frame := m.render(80, 24).plain(); !strings.HasSuffix(strings.TrimRight(frame, "\n "), "q back") {
@@ -246,5 +334,18 @@ func TestStepAndOutputScroll(t *testing.T) {
 	m.handle(context.Background(), key{r: 'q'})
 	if m.screen != "home" || m.rfocus != "" || !strings.HasPrefix(m.quitCmd, "faber resume "+m.run.ID) {
 		t.Errorf("q from a pane: screen %q focus %q quitCmd %q", m.screen, m.rfocus, m.quitCmd)
+	}
+}
+
+// Verifies 1d5d7c4db2fe: a head gives up its alignment padding before it
+// gives up its one line.
+func TestFitHeadDropsPaddingFirst(t *testing.T) {
+	id := func(s string) string { return s }
+	got := fitHead("  > ", "    ", []seg{{pad("ab", 10), id}, {"from " + pad("h", 6), id}, {"ok", id}}, 20)
+	if len(got) != 1 || got[0] != "  > ab   from h   ok" {
+		t.Errorf("fitHead = %q, want the one unpadded line", got)
+	}
+	if got := fitHead("  > ", "    ", []seg{{"ab", id}, {"from h", id}, {"ok", id}}, 15); len(got) != 2 || got[0] != "  > ab   from h" || got[1] != "    ok" {
+		t.Errorf("fitHead = %q, want the pieces that fit, then a continuation line", got)
 	}
 }

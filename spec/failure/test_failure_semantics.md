@@ -118,6 +118,12 @@ StepRunner and a recording HookRunner unless a real container is stated;
     resuming with cap 1 is refused naming the loop and iteration 2; a
     different cap-free key is drift; a journal without the key refuses the
     raised cap under the strict rule.
+22. **Running by journal order.** Step a settles, starts again and dies,
+    then its record is adopted again with the first execution's timing; b
+    settles with a timing ten minutes before its start; c settles, then
+    starts again with a start time an hour before its record: `Running`
+    names c alone — a start is ordered against a result by where each was
+    written, never by their times.
 
 ## Edge cases
 
