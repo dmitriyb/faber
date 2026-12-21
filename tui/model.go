@@ -643,6 +643,7 @@ type RunView struct {
 	Replay  *failure.Replay
 	Report  *pipeline.RunReport
 	IR      *config.IR
+	Targets map[string]*config.IR // every workflow of the run's config: a generate instance's flow
 	Live    bool
 	Running []Running
 	Bounds  map[string]int
@@ -675,7 +676,7 @@ func loadRun(cache *replayCache, irs *irCache, id string, h History, scope strin
 	if cerr != nil {
 		v.Err = cerr
 	} else {
-		v.IR = targets[rp.Header.Workflow]
+		v.IR, v.Targets = targets[rp.Header.Workflow], targets
 	}
 	report, err := (pipeline.RunReporter{Targets: targets}).Report(rp, v.IR, filepath.Join(v.RunDir, "journal.jsonl"))
 	if err != nil {

@@ -315,10 +315,7 @@ func treeRowsMode(v *RunView, open map[string]bool, now time.Time, preview bool)
 		for i := range g.Items {
 			it := &g.Items[i]
 			scope := g.Node + "[" + it.ID + "]/"
-			ir := row{indent: 1, id: scope, kind: "item", name: "[" + it.ID + "]", status: statusWord(it.Status), dur: fmtDur(it.Duration), note: sanitize(it.Title)}
-			if liveUnder(scope) {
-				ir.status = "running"
-			}
+			ir := row{indent: 1, id: scope, kind: "item", name: "[" + it.ID + "]", status: instanceState(v, g.Node, *it), dur: fmtDur(it.Duration), note: sanitize(it.Title)}
 			rows = append(rows, ir)
 			from := len(rows)
 			walk(it.ReadingOrder(), scope, 2)

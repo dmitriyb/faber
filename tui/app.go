@@ -55,6 +55,7 @@ type model struct {
 	frows    []frow                   // the flow view's rows
 	fsel     int                      // the flow cursor
 	fpick    map[string]int           // the flow: the iteration picked per loop instance path; absent = the latest
+	rdrill   []drill                  // the Run flow's opened generate levels
 	wstack   []wlevel                 // the Workflow screen: the generates opened, outermost first
 	wroot    string                   // the Workflow screen: the workflow it was opened on
 	trows    []trow                   // the timeline's rows at the current level
@@ -142,10 +143,13 @@ func (m *model) selectedRow() *row {
 		return &row{id: t.id, kind: "step", name: leaf(t.id), status: t.status}
 	}
 	if m.view == "flow" {
-		if m.fsel < 0 || m.fsel >= len(m.frows) {
+		f := m.selectedFlow()
+		if f == nil {
 			return nil
 		}
-		f := m.frows[m.fsel]
+		if f.kind == "inst" {
+			return &row{id: f.id, kind: "item", name: "[" + f.name + "]", status: f.status}
+		}
 		for i := range m.rows {
 			if m.rows[i].id == f.id && m.rows[i].kind == "step" {
 				return &m.rows[i]
@@ -161,6 +165,13 @@ func (m *model) selectedRow() *row {
 		return nil
 	}
 	return &m.rows[m.sel]
+}
+
+func (m *model) selectedFlow() *frow {
+	if m.fsel < 0 || m.fsel >= len(m.frows) {
+		return nil
+	}
+	return &m.frows[m.fsel]
 }
 
 // openRunKeepingPlace reloads the open run under the current history
@@ -366,7 +377,7 @@ func (m *model) rebuildRows() {
 		target = m.target
 		m.followTimeline(target)
 	}
-	m.frows = flowRows(m.run, m.preview, m.now(), m.fpick)
+	m.frows = m.flowLevelRows()
 	m.trows = timelineRows(m.run, m.tprefix(), m.now())
 	if m.tsel >= len(m.trows) {
 		m.tsel = max(0, len(m.trows)-1)
@@ -482,7 +493,7 @@ func (m *model) openRun(id string) {
 	m.quitCmd = ""
 	m.tpath, m.tback, m.tsel = nil, nil, 0
 	m.soff, m.ooff, m.scur, m.scrolled, m.rfocus = 0, 0, 0, "", "" // another run's steps may share ids
-	m.fpick, m.hopen = nil, map[string]bool{}
+	m.fpick, m.hopen, m.rdrill = nil, map[string]bool{}, nil
 	m.preview = false
 	m.screen = "run"
 	m.sel = 0
@@ -606,6 +617,17 @@ func (m *model) closeGenerate() {
 }
 
 func (m *model) flowPath() string {
+	if !m.preview && len(m.rdrill) > 0 {
+		parts := []string{m.run.Replay.Header.Workflow}
+		for _, d := range m.rdrill {
+			if d.item == "" {
+				parts = append(parts, d.name)
+			} else {
+				parts = append(parts, d.item+" ("+d.target+")")
+			}
+		}
+		return strings.Join(parts, " > ")
+	}
 	if !m.preview || len(m.wstack) == 0 {
 		return ""
 	}
@@ -629,29 +651,40 @@ func (m *model) runKeys() [][2]string {
 	case "timeline":
 		return [][2]string{{"j/k", "move"}, {"->", "in"}, {"<-", "up"}, {"+/-", "zoom"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 	case "flow":
-		return [][2]string{{"j/k", "move"}, {"<-/->", "iteration"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
+		keys := [][2]string{{"j/k", "move"}}
+		if fi := m.pagedFrame(); fi >= 0 && m.frows[fi].iters > 1 {
+			keys = append(keys, [2]string{"<-/->", m.frows[fi].name})
+		}
+		if f := m.selectedFlow(); f != nil && (f.kind == "inst" || f.kind == "gen" && len(instanceRows(m.run, f.id)) > 0) {
+			keys = append(keys, [2]string{"enter", "open"})
+		}
+		if len(m.rdrill) > 0 {
+			keys = append(keys, [2]string{"esc", "up"})
+		}
+		return append(keys, [][2]string{{"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}...)
 	}
 	return [][2]string{{"j/k", "move"}, {"->", "open"}, {"<-", "close"}, {"tab", "panes"}, {"n", "problem"}, {"/", "filter"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 }
 
-// A preview has no iteration to pick, so its opening edges stay skipped.
-func (m *model) flowStop(i int) bool {
-	switch m.frows[i].kind {
-	case "step", "gen":
-		return true
-	case "open":
-		return !m.preview
+func (m *model) flowStop(i int) bool { return m.frows[i].stop }
+
+// pagedFrame is the open row the arrows page from the cursor, or -1.
+func (m *model) pagedFrame() int {
+	if m.preview || m.fsel >= len(m.frows) {
+		return -1
 	}
-	return false
+	return m.frows[m.fsel].frame
 }
 
 // Follow would move the cursor to a step the picked iteration may not
 // hold, so picking turns it off.
 func (m *model) pickIteration(next bool) {
-	if m.fsel >= len(m.frows) || m.frows[m.fsel].kind != "open" || m.frows[m.fsel].iters == 0 {
+	fi := m.pagedFrame()
+	if fi < 0 || m.frows[fi].iters == 0 {
 		return
 	}
-	f := m.frows[m.fsel]
+	f := m.frows[fi]
+	at := m.frows[m.fsel]
 	i := f.iter - 1
 	if next {
 		i = f.iter + 1
@@ -673,6 +706,71 @@ func (m *model) pickIteration(next bool) {
 	}
 	m.follow = false
 	m.rebuildRows()
+	for j, r := range m.frows {
+		if r.sid == at.sid && r.kind == at.kind {
+			m.fsel = j
+			break
+		}
+	}
+}
+
+// drill is one level opened on the Run flow: a generate's instance list
+// (item empty) or one instance's flow. Ids only: each tick re-derives it.
+type drill struct {
+	gen, name, item, target string
+	fsel                    int
+	sid                     string // the row it was opened from, found again by it on the way back
+}
+
+// flowLevelRows is the flow of the level on screen.
+func (m *model) flowLevelRows() []frow {
+	if m.preview || len(m.rdrill) == 0 {
+		return flowRows(m.run, m.preview, m.now(), m.fpick)
+	}
+	d := m.rdrill[len(m.rdrill)-1]
+	if d.item == "" {
+		return instanceRows(m.run, d.gen)
+	}
+	ir := m.run.Targets[d.target]
+	if ir == nil {
+		return nil
+	}
+	return flowRowsAt(m.run, ir, d.gen+"["+d.item+"]/", false, m.now(), m.fpick)
+}
+
+// openLevel is enter on the Run flow: a generate with items to its list,
+// an instance to its flow.
+func (m *model) openLevel() {
+	if m.fsel >= len(m.frows) {
+		return
+	}
+	f := m.frows[m.fsel]
+	var d drill
+	switch {
+	case f.kind == "gen" && len(instanceRows(m.run, f.id)) > 0:
+		d = drill{gen: f.id, name: crumb(f.id, m.run.Replay.Header.Workflow, m.run.Bounds), target: f.target}
+	case f.kind == "inst" && len(m.rdrill) > 0:
+		top := m.rdrill[len(m.rdrill)-1]
+		d = drill{gen: top.gen, name: top.name, target: top.target, item: f.name}
+	default:
+		return
+	}
+	d.fsel, d.sid, m.fsel, m.follow = m.fsel, f.sid, 0, false
+	m.rdrill = append(m.rdrill, d)
+	m.rebuildRows()
+}
+
+func (m *model) closeLevel() {
+	top := m.rdrill[len(m.rdrill)-1]
+	m.rdrill = m.rdrill[:len(m.rdrill)-1]
+	m.fsel = top.fsel
+	m.rebuildRows()
+	for j, r := range m.frows {
+		if r.sid == top.sid && (r.kind == "gen" || r.kind == "inst") {
+			m.fsel = j
+			break
+		}
+	}
 }
 
 // handle applies one key; it returns false when the app should exit.
@@ -891,6 +989,8 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 		m.rfocus = "step"
 	case (k.name == "esc" || back) && m.view == "timeline" && len(m.tpath) > 0:
 		m.timelineUp() // a level up comes before leaving the run
+	case (k.name == "esc" || k.r == 0x7f || k.r == 0x08) && m.view == "flow" && len(m.rdrill) > 0:
+		m.closeLevel() // the level on screen, before a filter the flow does not show
 	case k.name == "esc" && m.filter != "":
 		m.filter = "" // so does a filter
 		m.rebuildRows()
@@ -898,6 +998,8 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 		m.closeIteration()
 	case (k.name == "left" || k.name == "right") && m.view == "flow":
 		m.pickIteration(k.name == "right")
+	case k.name == "enter" && m.view == "flow":
+		m.openLevel()
 	case k.r == 'q' || k.name == "esc":
 		if r := m.selectedRow(); r != nil {
 			if line, ok := m.lineOf(r.id); ok && line.Error != nil && line.Error.Handoff != "" {
@@ -930,7 +1032,7 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 	case k.r == 'f':
 		m.follow = !m.follow
 		if m.follow {
-			m.fpick = nil
+			m.fpick, m.rdrill = nil, nil
 		}
 		m.rebuildRows()
 	case k.r == 'c':

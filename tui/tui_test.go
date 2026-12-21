@@ -383,17 +383,16 @@ func TestFlowRows(t *testing.T) {
 	}
 	m.fsel = 0
 	m.handle(context.Background(), key{r: 'j'})
-	if f := m.frows[m.fsel]; f.kind != "open" || f.name != "review-cycle" {
-		t.Errorf("j landed on %+v, want the review-cycle opening edge", f)
-	}
-	m.handle(context.Background(), key{r: 'j'})
 	if f := m.frows[m.fsel]; f.kind != "step" || f.name != "review" {
-		t.Errorf("j landed on %+v, want the review step", f)
+		t.Errorf("j landed on %+v, want the review step (an edge whose loop has steps is skipped)", f)
 	}
 	m.handle(context.Background(), key{r: 'j'})
 	m.handle(context.Background(), key{r: 'j'})
-	if f := m.frows[m.fsel]; f.kind != "step" || f.name != "merge" {
-		t.Errorf("j landed on %+v, want merge (a closing edge is skipped)", f)
+	if f := m.frows[m.fsel]; f.kind != "step" || f.name != "merge" || f.frame != -1 {
+		t.Errorf("j landed on %+v, want merge (a closing edge is skipped), in no frame", f)
+	}
+	if frame := m.render(221, 51).plain(); strings.Contains(frame, "<-/->") {
+		t.Errorf("a step after the loop offers arrows:\n%s", frame)
 	}
 	m.handle(context.Background(), key{r: 'k'})
 	m.handle(context.Background(), key{r: 'k'})

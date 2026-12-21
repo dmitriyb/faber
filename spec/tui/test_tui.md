@@ -256,18 +256,26 @@ docker. The screens are rendered into frames and compared colour-stripped.
     attempt 3 and no reason from the earlier execution, OUTPUT on attempt
     2; attempt 2 closed by the operator stays closed when attempt 3
     starts.
-33. **The flow picks an iteration.** A finished pull-loop epic of eight
-    cycles whose eighth implement reported `done`: the flow opens on
-    `cycles  @8 of 8, up to 45` with implement `ok`, review `not needed`
-    and the nested `review-cycle` reading `not run`; `k` from implement
-    lands on the `cycles` edge; left shows cycle 7 (`@7 of 8`), whose
-    review reads `ok` and whose `review-cycle` reads `@1 of 1, up to 5`;
-    STEP on review names `cycles 7/45 > review-cycle 1/5 > review`; left
-    at `@1` and right at `@8` stay; picking turns follow off, and `f`
-    returns the edge to `@8`. A cycle with two review rounds shows round
-    2, and left on its `review-cycle` edge round 1; picking another cycle
-    returns that edge to its latest. The preview's edges read `x45` and
-    the cursor never lands on one.
+33. **The flow pages the loop it stands in.** A finished pull-loop epic
+    of eight cycles whose eighth implement reported `done`: the flow opens
+    on `cycles  @8 of 8, up to 45` with implement `ok`, review `not
+    needed` and the nested `review-cycle` reading `not run`; `j`/`k`
+    never land on an edge; on implement the `cycles` caption is in
+    reverse video and the footer reads `<-/-> cycles`; left shows cycle 7
+    (`@7 of 8`) with the cursor still on implement, whose review reads
+    `ok` and whose `review-cycle` reads `@1 of 1, up to 5`; on review
+    STEP names `cycles 7/45 > review-cycle 1/5 > review`, the
+    `review-cycle` caption is the reversed one, and the footer has no
+    arrows (one round); left at `@1` and right at `@8` stay; paging turns
+    follow off, and `f` returns `cycles` to `@8`. A cycle with two review
+    rounds shows round 2, and left on review round 1 with the cursor on
+    review; paging `cycles` returns `review-cycle` to its latest. A loop
+    whose body is only a loop (`until: "false"`) is a stop on its opening
+    edge, drawn with the selection bar, and left there pages it; its inner
+    loop's edge is not a stop. A loop holding a generate with an instance
+    in round 1 and none in round 2: left and right on the step after it
+    keep the cursor on that step. The preview's edges read `x45` and the
+    cursor never lands on one.
 34. **A generate opens to its workflow.** On the Workflow screen of a
     workflow whose second step is a generate over `task`, enter on the
     generate row shows `FLOW   <workflow> > tasks (task)` with task's own
@@ -277,6 +285,21 @@ docker. The screens are rendered into frames and compared colour-stripped.
     tasks (task)`; `r` prompts to run the screen's workflow; left returns
     to the two rows with the cursor on the generate, and so do backspace
     and `esc`, after which `esc` leaves for Home.
+35. **A generate opens to its instances on a run.** A live epic run whose
+    generate over three titled items has I-1 in its second review round,
+    I-2's fix in its box and I-3 not started: enter on the generate row of
+    the Run flow lists `I-1`, `I-2`, `I-3` with their titles, I-1 and I-2
+    `running`, I-3 `absent`, under `FLOW   epic > tasks`, as the cells
+    beneath the generate read them (`[I-1 running]  [I-2 running]  [I-3
+    absent]`, no frame bar beside a generate in no frame), and turns follow
+    off; enter on I-1 shows task's flow with I-1's states under `FLOW
+    epic > tasks > I-1 (task)` (implement `ok`, `review-cycle  @2 of 2`),
+    STEP reading the selected review with its subject, left on review
+    showing round 1's review `ok`; a tick keeps the level and the cursor;
+    `esc` from I-2's flow returns to the list with the cursor on I-2,
+    backspace to the epic with the cursor on the generate; `f` from an
+    instance returns to the top and follows; `esc` at the top leaves for
+    Home.
 
 ## Edge cases
 

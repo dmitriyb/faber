@@ -270,7 +270,7 @@ func leaf(id string) string { return id[strings.LastIndex(id, "/")+1:] }
 // window scrolled to keep it visible.
 func treePane(st style, m *model, w, h int) []string {
 	title := st.chrome("STEPS")
-	if p := m.flowPath(); p != "" {
+	if p := m.flowPath(); p != "" && m.preview { // a run's tree is the whole run, whatever level its flow shows
 		title += "   " + st.ident(tail(p, w-9))
 	}
 	out := []string{title, st.rule(w), st.dim(cols([]string{"", "step", "status", "duration", ""}, []int{2, 28, 13, 10, 1}))}

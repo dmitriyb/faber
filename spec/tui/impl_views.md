@@ -22,6 +22,7 @@ type model struct {            // re-derived from the store at every tick/key
     frows []frow; fsel int                // flow
     fpick map[string]int                  // flow: the iteration picked per loop instance path (absent = the latest)
     wstack []wlevel; wroot string         // the Workflow screen: the generates opened, each {run, fsel, sel, path}, and the workflow it was opened on (the header, r)
+    rdrill []drill                        // the Run flow: the levels opened, each {gen, name, target, item ("" for the instance list), fsel, sid}; ids only, so every tick re-derives the rows
     trows []trow; tsel, tzoom int; tpath []string; tback []int   // timeline: the current level's rows, the prefixes drilled into, the cursors to restore
     view string; follow bool; filter string; open map[string]bool; selLines []string
     prompt *prompt; quitCmd, status string; bellNext bool
@@ -59,6 +60,8 @@ haltNext(id) string                               // the newest halt event's nex
 crumb(id, workflow, bounds) string                // the stream's breadcrumb
 treeRows(v, open, now) []row                      // ReadingOrder folded; row{indent,status,name,dur,note,id,kind,since}
 flowRows(v, preview, now, pick) []frow            // structure from iteration 1, state from the picked iteration (the latest by default)
+flowRowsAt(v, ir, prefix, preview, now, pick)     // the same over ir with the state read under prefix: an instance's flow (target IR, <gen>[<item>]/)
+instanceRows(v, gen) []frow                       // a generate's instances, one `inst` row per item
 timelineRows(v, prefix, now) []trow               // one level: attempts under prefix grouped by their next id segment (group = enterable, else a step)
 levelSpan(v, prefix, now) (t0, t1, ok)            // the axis of a level
 ```
@@ -71,18 +74,31 @@ expanded. An iteration or loop row reads `running` only while the run is
 live and a running node sits under it (a dead run's unfinished start is
 absent).
 
-`frow.kind` is `open | close | step | gen | sub | items`: a loop's frame
+`frow.kind` is `open | close | step | gen | sub | items | inst`: a loop's frame
 edges, a step with `if …` (the author's guard with leaf names, shown
 whole) and `after …` (a `depends_on` in the same scope; edges out of a
 selector are the loop's plumbing and are never shown), a generate with its
-instances, and a sub-workflow as a group row with its body one level in.
-An `open` row carries the loop's instance path, the shown iteration and
-how many iterations have an executed or started node; a `gen` row its
-target workflow. The flow cursor rests on `step` and `gen` rows, and on a
-run's `open` rows; never on a closing edge. Left and right on an `open`
-row set `fpick[path]` within 1..executed (the latest drops it, so the
-frame keeps tracking the latest), drop every pick under `path@`, and
-turn follow off; `f` clears `fpick`. On the Workflow screen
+instances (an `items` row at the generate's depth, one `[id state]` cell
+per item, the state by `instanceRunning` as the tree's), a sub-workflow as a group row with its body one level in, and
+a generate's instance on the instance list. Every row carries `sid`, its
+id in the structure (iteration 1's, so it is the same in every
+iteration), and `frame`, the index of the nearest `open` row around it
+(-1 for none; a sub-workflow row is not a frame), and `stop`, whether the
+cursor rests there, both set once when the rows are built. An `open` row
+carries the loop's instance path, the shown iteration and how many iterations
+have an executed or started node; a `gen` row its target workflow. The
+flow cursor rests on `step`, `gen` and `inst` rows, and on a run's `open`
+row that no `step` or `gen` row names as its `frame` (its own `frame` is
+itself); never on a closing edge. Left and right page the cursor's frame:
+they set `fpick[path]` within 1..executed (the latest drops it, so the
+frame keeps tracking the latest), drop every pick under `path@`, turn
+follow off, and put the cursor back on the row with the same `sid`; `f`
+clears `fpick` and `rdrill`, and opening a run clears `rdrill`. `enter`
+on a run's `gen` row with items pushes a list level named by the
+generate's crumb (`rounds 1/2 > tasks` inside a loop), on an `inst` row
+an instance level; `esc` and backspace pop, before an `esc` clears a
+filter the flow does not show, with the cursor back on the row of the
+same `sid`. On the Workflow screen
 enter on a `gen` row pushes `wlevel` and shows `previewWorkflow` of the
 target; left, esc and backspace pop it.
 
