@@ -21,7 +21,7 @@ func seedRepo(t *testing.T, msg string) (bundle []byte, head string) {
 	}
 	root := t.TempDir()
 	repo := filepath.Join(root, "src")
-	git := func(args ...string) string {
+	raw := func(args ...string) []byte {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = repo
 		cmd.Env = append(os.Environ(), "HOME="+root, "GIT_CONFIG_NOSYSTEM=1")
@@ -29,15 +29,16 @@ func seedRepo(t *testing.T, msg string) (bundle []byte, head string) {
 		if err != nil {
 			t.Fatalf("git %v: %v", args, err)
 		}
-		return strings.TrimSpace(string(out))
+		return out
 	}
+	git := func(args ...string) string { return strings.TrimSpace(string(raw(args...))) }
 	if err := os.Mkdir(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	git("init", "-q")
 	git("-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "-q", "--allow-empty", "-m", msg)
 	head = git("rev-parse", "HEAD")
-	bundle = []byte(git("bundle", "create", "-", "--all"))
+	bundle = raw("bundle", "create", "-", "--all") // binary: its pack checksum may end in a whitespace byte
 	if !bytes.HasPrefix(bundle, []byte("# v2 git bundle")) {
 		t.Fatalf("not a bundle: %q", bundle[:min(len(bundle), 20)])
 	}

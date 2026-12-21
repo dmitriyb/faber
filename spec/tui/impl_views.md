@@ -14,11 +14,14 @@ type model struct {            // re-derived from the store at every tick/key
     project *Project; runs []RunRow; runSel, wfSel int; focus string   // wfSel runs over the workflows, then the preflight classes
     pfDrill string; pfSel int                                           // the preflight class drilled into ("" = none) and its cursor
     rfocus string; soff, ooff int                                       // Run: "list" | "step" | "output", and the STEP / OUTPUT scroll offsets
+    scur int; hopen map[string]bool; slines []sline                     // STEP's line cursor, the hook-event folds by step|attempt|event key, the lines as last drawn
     cache *replayCache; irs *irCache; stats History; hscope string; statsVer int; loadErr string
     run *RunView; preview bool
     pfocus bool; psel int; popen, pauto map[string]bool; plines []pline   // the preview pane: focus, cursor over block heads, folds, one-time auto-open
     rows []row; sel int                   // tree
     frows []frow; fsel int                // flow
+    fpick map[string]int                  // flow: the iteration picked per loop instance path (absent = the latest)
+    wstack []wlevel; wroot string         // the Workflow screen: the generates opened, each {run, fsel, sel, path}, and the workflow it was opened on (the header, r)
     trows []trow; tsel, tzoom int; tpath []string; tback []int   // timeline: the current level's rows, the prefixes drilled into, the cursors to restore
     view string; follow bool; filter string; open map[string]bool; selLines []string
     prompt *prompt; quitCmd, status string; bellNext bool
@@ -45,17 +48,17 @@ irCache.get(path) (map[string]*config.IR, error)  // a run's IR by its header's 
 replayCache.get(id) (*failure.Replay, error)      // Store.Load keyed on the journal's size+mtime; version bumps per replay
 loadRuns(cache, now) ([]RunRow, error)            // AuditRuns + each replay: config.RunState, wall, live step, failed
 runState(audit, rp) string                        // the faber runs vocabulary, FAILED/ok by the failed count when settled
-runningOf(rp) []Running                           // failure.Replay.Running: last start per step with no result finished after it
+runningOf(rp) []Running                           // failure.Replay.Running: last start per step with no result written after it in the journal
 stats(cache) History                              // by workflow, then leaf step name: p50/p90/p99 and N over every ok executed attempt in the store
 runStats(rp) map[string]Stats                     // the same over one replay: the "this run" scope
 loadRun(cache, irs, id, history, scope, now) (*RunView, error) // replay, IR via the header's config (Err when it no longer loads), RunReporter{Targets}, bounds, Stats in the scope
 previewWorkflow(project, name) (*RunView, error)  // an empty replay over the IR: the preview
 outputTail(runDir, nodeID, attempt, n) []string   // pipeline.AttemptDir + OutputLogName; n <= 0 reads nothing (the container's stderr, live; the box's stdout is the frame stream the pipeline demultiplexes into the same attempt dir, so every path the view reads is unchanged)
-hooksBlock(st, m, id, avail, w) []string          // pipeline.AttemptEvents on the newest attempt; nil without events or room
+hooksBlock(st, m, id, avail, w) []sline           // pipeline.AttemptEvents per attempt (the starts' attempts and the record's), each attempt's outcome from the record; nil without events or room
 haltNext(id) string                               // the newest halt event's next field, for the now strip
 crumb(id, workflow, bounds) string                // the stream's breadcrumb
 treeRows(v, open, now) []row                      // ReadingOrder folded; row{indent,status,name,dur,note,id,kind,since}
-flowRows(v, preview, now) []frow                  // structure from iteration 1, state from the current iteration
+flowRows(v, preview, now, pick) []frow            // structure from iteration 1, state from the picked iteration (the latest by default)
 timelineRows(v, prefix, now) []trow               // one level: attempts under prefix grouped by their next id segment (group = enterable, else a step)
 levelSpan(v, prefix, now) (t0, t1, ok)            // the axis of a level
 ```
@@ -73,7 +76,29 @@ edges, a step with `if …` (the author's guard with leaf names, shown
 whole) and `after …` (a `depends_on` in the same scope; edges out of a
 selector are the loop's plumbing and are never shown), a generate with its
 instances, and a sub-workflow as a group row with its body one level in.
-The flow cursor never rests on a frame edge.
+An `open` row carries the loop's instance path, the shown iteration and
+how many iterations have an executed or started node; a `gen` row its
+target workflow. The flow cursor rests on `step` and `gen` rows, and on a
+run's `open` rows; never on a closing edge. Left and right on an `open`
+row set `fpick[path]` within 1..executed (the latest drops it, so the
+frame keeps tracking the latest), drop every pick under `path@`, and
+turn follow off; `f` clears `fpick`. On the Workflow screen
+enter on a `gen` row pushes `wlevel` and shows `previewWorkflow` of the
+target; left, esc and backspace pop it.
+
+STEP's lines are `sline{text, key, open}`: a line with a key is a fold
+head (an attempt, `<id>|a<N>`, or an event, `<id>|a<N>|e<line>`) and
+`open` its fold as drawn. With STEP
+focused `j`/`k` move `scur` over every line but blank ones, `enter` on a
+head flips its fold, and the window keeps `scur` in view; when lines come
+or go above it (a live attempt's events) `scur` stays under the head it
+was under. One frame reads a step's event files once (`hmemo`). The newest attempt starts
+open, the rest closed; `hopen` holds the folds the user set, by key, and
+is cleared when another run opens. A step's attempts are its newest
+series of starts (a resume numbers from 1 again); while that series has
+an unfinished start the result record is an earlier execution's and is
+not read. A head too wide for the pane continues on the next line, a
+name longer than the line split, never cut.
 
 ## Screens (home.go, run.go, flow.go, timeline.go)
 

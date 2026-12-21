@@ -115,7 +115,10 @@ type ResultRecord struct {
 // CleanupRecord ("cleanup": StepID, InputHash, OK bool, Detail),
 // StartRecord ("start": StepID, Attempt, Started — appended by the box
 // worker right before each attempt launches; replay collects them in order
-// as Replay.Starts, never into Results) and
+// as Replay.Starts, never into Results; Load also keeps each start's journal
+// line and each step's last result line, and Replay.Running names the steps
+// whose last start has no result on a later line — never by timing, which a
+// result adopted from the cache keeps from the execution that produced it) and
 // RunEndRecord ("run-end": Status settled|aborted|paused, Failed, Halted,
 // Finished) mirror the shape. appendHeader owns the Format stamp; Load
 // refuses any other stamp (fail closed, no auto-migration). The name and the

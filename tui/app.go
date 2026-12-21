@@ -52,17 +52,24 @@ type model struct {
 	run      *RunView
 	rows     []row
 	sel      int
-	frows    []frow   // the flow view's rows
-	fsel     int      // the flow cursor
-	trows    []trow   // the timeline's rows at the current level
-	tsel     int      // the timeline cursor
-	tpath    []string // the timeline's drill-down: the prefix of each level entered
-	tback    []int    // the cursor to restore when leaving each level
-	tzoom    int      // the timeline zoom exponent (columns x 2^tzoom)
-	view     string   // "tree" | "flow" | "timeline"
-	rfocus   string   // Run: "" (the list) | "step" | "output" — the pane j/k scroll
-	soff     int      // STEP rows dropped from the top
-	ooff     int      // OUTPUT lines kept back from the tail (from the top, over the briefing)
+	frows    []frow                   // the flow view's rows
+	fsel     int                      // the flow cursor
+	fpick    map[string]int           // the flow: the iteration picked per loop instance path; absent = the latest
+	wstack   []wlevel                 // the Workflow screen: the generates opened, outermost first
+	wroot    string                   // the Workflow screen: the workflow it was opened on
+	trows    []trow                   // the timeline's rows at the current level
+	tsel     int                      // the timeline cursor
+	tpath    []string                 // the timeline's drill-down: the prefix of each level entered
+	tback    []int                    // the cursor to restore when leaving each level
+	tzoom    int                      // the timeline zoom exponent (columns x 2^tzoom)
+	view     string                   // "tree" | "flow" | "timeline"
+	rfocus   string                   // Run: "" (the list) | "step" | "output" — the pane j/k scroll
+	soff     int                      // STEP rows dropped from the top
+	scur     int                      // STEP's line cursor while it has the focus
+	hopen    map[string]bool          // hook-event folds the user set, by step|attempt|event key
+	slines   []sline                  // STEP's lines below its title as last drawn, for enter
+	hmemo    map[string][]hookAttempt // one frame's reading of the event files, nil outside a render
+	ooff     int                      // OUTPUT lines kept back from the tail (from the top, over the briefing)
 	brief    bool
 	scrolled string // the step the offsets belong to; a new selection resets them
 	follow   bool
@@ -224,7 +231,7 @@ func (m *model) nextProblem() {
 }
 
 // moveDown / moveUp move whichever cursor the view shows; the flow cursor
-// skips frame edges, which are not things.
+// skips what holds nothing to select (flowStop).
 func (m *model) moveDown() {
 	if m.view == "timeline" {
 		if m.tsel < len(m.trows)-1 {
@@ -234,7 +241,7 @@ func (m *model) moveDown() {
 	}
 	if m.view == "flow" {
 		for i := m.fsel + 1; i < len(m.frows); i++ {
-			if m.frows[i].kind == "step" || m.frows[i].kind == "gen" {
+			if m.flowStop(i) {
 				m.fsel = i
 				return
 			}
@@ -255,7 +262,7 @@ func (m *model) moveUp() {
 	}
 	if m.view == "flow" {
 		for i := m.fsel - 1; i >= 0; i-- {
-			if m.frows[i].kind == "step" || m.frows[i].kind == "gen" {
+			if m.flowStop(i) {
 				m.fsel = i
 				return
 			}
@@ -359,7 +366,7 @@ func (m *model) rebuildRows() {
 		target = m.target
 		m.followTimeline(target)
 	}
-	m.frows = flowRows(m.run, m.preview, m.now())
+	m.frows = flowRows(m.run, m.preview, m.now(), m.fpick)
 	m.trows = timelineRows(m.run, m.tprefix(), m.now())
 	if m.tsel >= len(m.trows) {
 		m.tsel = max(0, len(m.trows)-1)
@@ -367,11 +374,11 @@ func (m *model) rebuildRows() {
 	if m.fsel >= len(m.frows) {
 		m.fsel = 0
 	}
-	if m.fsel < len(m.frows) && m.frows[m.fsel].kind != "step" && m.frows[m.fsel].kind != "gen" {
-		// settle the flow cursor on a step — the flow's own cursor only,
-		// never the view-dispatching move, which a tick must not touch
+	if m.fsel < len(m.frows) && !m.flowStop(m.fsel) {
+		// settle the flow cursor where it may rest — the flow's own cursor
+		// only, never the view-dispatching move, which a tick must not touch
 		for i := m.fsel + 1; i < len(m.frows); i++ {
-			if m.frows[i].kind == "step" || m.frows[i].kind == "gen" {
+			if m.flowStop(i) {
 				m.fsel = i
 				break
 			}
@@ -474,7 +481,8 @@ func (m *model) openRun(id string) {
 	m.run = v
 	m.quitCmd = ""
 	m.tpath, m.tback, m.tsel = nil, nil, 0
-	m.soff, m.ooff, m.scrolled, m.rfocus = 0, 0, "", "" // another run's steps may share ids
+	m.soff, m.ooff, m.scur, m.scrolled, m.rfocus = 0, 0, 0, "", "" // another run's steps may share ids
+	m.fpick, m.hopen = nil, map[string]bool{}
 	m.preview = false
 	m.screen = "run"
 	m.sel = 0
@@ -490,6 +498,7 @@ func (m *model) openWorkflow(name string) {
 		return
 	}
 	m.run = v
+	m.wroot, m.wstack = name, nil
 	m.preview = true
 	m.screen = "run"
 	m.view = "flow"
@@ -521,6 +530,8 @@ func (m *model) pheads() []int {
 
 // render draws the current screen into a frame.
 func (m *model) render(w, h int) *frame {
+	m.hmemo = map[string][]hookAttempt{}
+	defer func() { m.hmemo = nil }()
 	f := newFrame(w, h)
 	switch {
 	case m.screen == "run" && m.preview:
@@ -554,12 +565,63 @@ func (m *model) workflowKeys() [][2]string {
 	if m.pfocus {
 		return [][2]string{{"j/k", "move"}, {"enter", "open/close"}, {"tab/<-", "flow"}, {"r", "run this workflow"}, {"q", "back"}}
 	}
+	if len(m.wstack) > 0 && m.view == "flow" {
+		return [][2]string{{"j/k", "move"}, {"enter", "open"}, {"esc/<-", "up"}, {"tab/->", "details"}, {"t/w", "views"}, {"r", "run this workflow"}, {"q", "back"}}
+	}
+	if len(m.wstack) > 0 {
+		return [][2]string{{"j/k", "move"}, {"enter", "open/close"}, {"esc/<-", "up"}, {"tab/->", "details"}, {"t/w", "views"}, {"r", "run this workflow"}, {"q", "back"}}
+	}
 	return [][2]string{{"j/k", "move"}, {"enter", "open/close"}, {"tab/->", "details"}, {"t/w", "views"}, {"r", "run this workflow"}, {"q", "back"}}
+}
+
+type wlevel struct {
+	run       *RunView
+	fsel, sel int
+	path      string
+}
+
+// The target is drawn as its own preview, so the right pane reads its steps.
+func (m *model) openGenerate() {
+	if m.fsel >= len(m.frows) || m.frows[m.fsel].kind != "gen" || m.frows[m.fsel].target == "" {
+		return
+	}
+	f := m.frows[m.fsel]
+	v, err := previewWorkflow(m.project, f.target)
+	if err != nil {
+		m.status = err.Error()
+		return
+	}
+	m.wstack = append(m.wstack, wlevel{run: m.run, fsel: m.fsel, sel: m.sel, path: f.name + " (" + f.target + ")"})
+	m.run, m.fsel, m.sel = v, 0, 0
+	m.psel = 0
+	m.rebuildRows()
+}
+
+func (m *model) closeGenerate() {
+	top := m.wstack[len(m.wstack)-1]
+	m.wstack = m.wstack[:len(m.wstack)-1]
+	m.run, m.fsel, m.sel = top.run, top.fsel, top.sel
+	m.psel = 0
+	m.rebuildRows()
+}
+
+func (m *model) flowPath() string {
+	if !m.preview || len(m.wstack) == 0 {
+		return ""
+	}
+	parts := []string{m.wroot}
+	for _, l := range m.wstack {
+		parts = append(parts, l.path)
+	}
+	return strings.Join(parts, " > ")
 }
 
 // runKeys is the footer per view: a key the footer does not list does not
 // exist.
 func (m *model) runKeys() [][2]string {
+	if m.rfocus == "step" {
+		return [][2]string{{"j/k", "move"}, {"enter", "open/close"}, {"pgup/pgdn", "page"}, {"tab", "next pane"}, {"esc/<-", "list"}, {"q", "back"}}
+	}
 	if m.rfocus != "" {
 		return [][2]string{{"j/k", "scroll"}, {"pgup/pgdn", "page"}, {"tab", "next pane"}, {"esc/<-", "list"}, {"q", "back"}}
 	}
@@ -567,9 +629,50 @@ func (m *model) runKeys() [][2]string {
 	case "timeline":
 		return [][2]string{{"j/k", "move"}, {"->", "in"}, {"<-", "up"}, {"+/-", "zoom"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 	case "flow":
-		return [][2]string{{"j/k", "move"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
+		return [][2]string{{"j/k", "move"}, {"<-/->", "iteration"}, {"tab", "panes"}, {"n", "problem"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
 	}
 	return [][2]string{{"j/k", "move"}, {"->", "open"}, {"<-", "close"}, {"tab", "panes"}, {"n", "problem"}, {"/", "filter"}, {"h", "history"}, {"c", "briefing"}, {"p", "pause"}, {"R", "resume"}, {"t/w/l", "views"}, {"f", "follow"}, {"q", "back"}}
+}
+
+// A preview has no iteration to pick, so its opening edges stay skipped.
+func (m *model) flowStop(i int) bool {
+	switch m.frows[i].kind {
+	case "step", "gen":
+		return true
+	case "open":
+		return !m.preview
+	}
+	return false
+}
+
+// Follow would move the cursor to a step the picked iteration may not
+// hold, so picking turns it off.
+func (m *model) pickIteration(next bool) {
+	if m.fsel >= len(m.frows) || m.frows[m.fsel].kind != "open" || m.frows[m.fsel].iters == 0 {
+		return
+	}
+	f := m.frows[m.fsel]
+	i := f.iter - 1
+	if next {
+		i = f.iter + 1
+	}
+	if i < 1 || i > f.iters {
+		return
+	}
+	if m.fpick == nil {
+		m.fpick = map[string]int{}
+	}
+	for path := range m.fpick {
+		if strings.HasPrefix(path, f.id+"@") {
+			delete(m.fpick, path)
+		}
+	}
+	m.fpick[f.id] = i
+	if i == f.iters {
+		delete(m.fpick, f.id) // the latest keeps tracking the latest as the run goes on
+	}
+	m.follow = false
+	m.rebuildRows()
 }
 
 // handle applies one key; it returns false when the app should exit.
@@ -793,6 +896,8 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 		m.rebuildRows()
 	case back && m.view == "tree":
 		m.closeIteration()
+	case (k.name == "left" || k.name == "right") && m.view == "flow":
+		m.pickIteration(k.name == "right")
 	case k.r == 'q' || k.name == "esc":
 		if r := m.selectedRow(); r != nil {
 			if line, ok := m.lineOf(r.id); ok && line.Error != nil && line.Error.Handoff != "" {
@@ -824,6 +929,9 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 		m.nextProblem()
 	case k.r == 'f':
 		m.follow = !m.follow
+		if m.follow {
+			m.fpick = nil
+		}
 		m.rebuildRows()
 	case k.r == 'c':
 		m.brief, m.ooff = !m.brief, 0
@@ -893,6 +1001,9 @@ func (m *model) handleRun(ctx context.Context, k key) bool {
 // "down shows later, up shows earlier".
 func (m *model) handlePaneScroll(k key, back bool) bool {
 	off, step := &m.soff, 1
+	if m.rfocus == "step" {
+		off = &m.scur // the window follows the cursor when STEP is drawn
+	}
 	if m.rfocus == "output" && !m.brief {
 		off, step = &m.ooff, -1
 	} else if m.rfocus == "output" {
@@ -909,6 +1020,21 @@ func (m *model) handlePaneScroll(k key, back bool) bool {
 		}
 	case k.name == "esc" || back:
 		m.rfocus = ""
+	case k.name == "enter" && m.rfocus == "step":
+		if m.scur < len(m.slines) && m.slines[m.scur].key != "" {
+			if m.hopen == nil {
+				m.hopen = map[string]bool{}
+			}
+			m.hopen[m.slines[m.scur].key] = !m.slines[m.scur].open
+		}
+	case m.rfocus == "step" && (k.r == 'j' || k.name == "down"):
+		m.moveStep(1)
+	case m.rfocus == "step" && (k.r == 'k' || k.name == "up"):
+		m.moveStep(-1)
+	case m.rfocus == "step" && k.name == "pgdn":
+		m.moveStep(10)
+	case m.rfocus == "step" && k.name == "pgup":
+		m.moveStep(-10)
 	case k.r == 'j' || k.name == "down":
 		*off = max(0, *off+step)
 	case k.r == 'k' || k.name == "up":
@@ -919,6 +1045,21 @@ func (m *model) handlePaneScroll(k key, back bool) bool {
 		*off = max(0, *off-10*step)
 	}
 	return true
+}
+
+// moveStep moves STEP's line cursor by n, passing over blank lines; with
+// none to land on that way it stays.
+func (m *model) moveStep(n int) {
+	dir := 1
+	if n < 0 {
+		dir = -1
+	}
+	for i := clamp(m.scur+n, 0, max(0, len(m.slines)-1)); i >= 0 && i < len(m.slines); i += dir {
+		if !m.slines[i].blank() {
+			m.scur = i
+			return
+		}
+	}
 }
 
 // closeIteration is "come out" on the tree: the iteration under the cursor
@@ -951,6 +1092,8 @@ func (m *model) handleWorkflow(ctx context.Context, k key) bool {
 	switch {
 	case k.name == "esc" && m.pfocus:
 		m.pfocus = false // back out one step: the pane returns the cursor to the flow
+	case !m.pfocus && len(m.wstack) > 0 && (k.name == "esc" || k.name == "left" || k.r == 0x7f || k.r == 0x08):
+		m.closeGenerate() // a level up comes before leaving the screen
 	case k.r == 'q' || k.name == "esc":
 		m.screen = "home"
 		m.preview = false
@@ -989,13 +1132,15 @@ func (m *model) handleWorkflow(ctx context.Context, k key) bool {
 		m.view = "tree"
 	case k.r == 'w':
 		m.view = "flow"
+	case k.name == "enter" && m.view == "flow":
+		m.openGenerate()
 	case k.name == "enter":
 		if r := m.selectedRow(); r != nil && r.kind == "iter" {
 			m.open[r.id] = !m.open[r.id]
 			m.rebuildRows()
 		}
 	case k.r == 'r':
-		wf := m.run.Replay.Header.Workflow
+		wf := m.wroot
 		m.prompt = &prompt{label: "run " + wf + " [k=v ...]:", done: func(text string) string {
 			args := []string{wf}
 			for _, kv := range strings.Fields(text) {

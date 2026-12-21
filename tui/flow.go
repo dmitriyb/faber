@@ -22,7 +22,10 @@ type frow struct {
 	name   string
 	guard  string // "if …" (steps), "until …" (loops)
 	after  string // "after x" ordering dependency
-	cap    string // loops: "x5" / "2 of up to 5"; generate: "x4 at once"
+	cap    string // loops: "x5" / "@2 of 3, up to 5" / "not run"; generate: "x4 at once"
+	iter   int    // open rows on a run: the iteration the body shows
+	iters  int    // open rows on a run: iterations with an executed or started node
+	target string // gen rows: the workflow each instance runs
 	status string
 	dur    string
 	since  time.Time
@@ -35,11 +38,9 @@ type loopInfo struct {
 	until string
 }
 
-// flowRows builds the flow: the workflow's structure from the IR (every
-// loop body once, from iteration 1), with each loop's current iteration
-// carrying the journal's state on a run. Nothing here is a layout
-// algorithm: the IR's order is the reading order.
-func flowRows(v *RunView, preview bool, now time.Time) []frow {
+// flowRows reads the structure from iteration 1 of the IR and, on a run,
+// the state from one iteration per loop: the picked one, else the latest.
+func flowRows(v *RunView, preview bool, now time.Time, pick map[string]int) []frow {
 	if v.IR == nil {
 		return nil
 	}
@@ -194,19 +195,24 @@ func flowRows(v *RunView, preview bool, now time.Time) []frow {
 				// it.id is the body's path from iteration 1; the journal's
 				// current iteration is keyed by the instance path
 				stateLoop := stateScope + strings.TrimPrefix(it.id, scope)
-				iter := 1
+				iter, ran := 1, 0
 				capText := "x" + strconv.Itoa(li.cap)
 				if !preview {
-					if n := current[stateLoop]; n > 0 {
-						iter = n
+					ran = current[stateLoop]
+					capText = "not run"
+					if ran > 0 {
+						iter = ran
+						if p := pick[stateLoop]; p >= 1 && p <= ran {
+							iter = p
+						}
+						capText = fmt.Sprintf("@%d of %d, up to %d", iter, ran, li.cap)
 					}
-					capText = fmt.Sprintf("%d of up to %d", iter, li.cap)
 				}
 				until := ""
 				if li.until != "" {
 					until = "until " + li.until
 				}
-				out = append(out, frow{kind: "open", depth: depth, id: stateLoop, name: leaf(it.id), cap: capText, guard: until})
+				out = append(out, frow{kind: "open", depth: depth, id: stateLoop, name: leaf(it.id), cap: capText, guard: until, iter: iter, iters: ran})
 				body(it.id+"@1/", stateLoop+"@"+strconv.Itoa(iter)+"/", depth+1)
 				out = append(out, frow{kind: "close", depth: depth, id: stateLoop})
 				continue
@@ -214,7 +220,7 @@ func flowRows(v *RunView, preview bool, now time.Time) []frow {
 			n := nodes[it.id]
 			stateID := stateScope + strings.TrimPrefix(n.ID, scope)
 			if n.Kind == config.KindGenerate && n.Gen != nil {
-				r := frow{kind: "gen", depth: depth, id: stateID, name: leaf(n.ID), guard: "generate over " + n.Gen.Source + " -> " + n.Gen.Workflow}
+				r := frow{kind: "gen", depth: depth, id: stateID, name: leaf(n.ID), guard: "generate over " + n.Gen.Source + " -> " + n.Gen.Workflow, target: n.Gen.Workflow}
 				if n.Gen.MaxParallel > 0 {
 					r.cap = fmt.Sprintf("x%d at once", n.Gen.MaxParallel)
 				}
@@ -394,7 +400,11 @@ func lineByID(r *pipeline.RunReport, id string) (*pipeline.StepLine, bool) {
 // the identifier colour, facts in fixed columns, the status column by
 // meaning, the selected row as the selection bar.
 func flowPane(st style, m *model, w, h int) []string {
-	out := []string{st.chrome("FLOW"), st.rule(w)}
+	title := st.chrome("FLOW")
+	if p := m.flowPath(); p != "" {
+		title += "   " + st.ident(tail(p, w-8))
+	}
+	out := []string{title, st.rule(w)}
 	rows := m.frows
 	if len(rows) == 0 {
 		return append(out, "  "+st.dim("nothing to show"))

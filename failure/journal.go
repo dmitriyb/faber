@@ -374,33 +374,47 @@ type Replay struct {
 	// End is the last run-end marker, nil when the last execution of this
 	// run never finished (the pre-upgrade guard's signal).
 	End *RunEndRecord
+
+	// Journal lines as Load read them: a start against a result is ordered
+	// by where each was written, never by the clocks in them.
+	startLine  []int          // parallel to Starts
+	resultLine map[string]int // step id → line of LastByStep's record
 }
 
-// RunningStep is a step whose newest start has no result finished after
-// it: running while the run is live, dead mid-box otherwise.
+// RunningStep is a step whose newest start has no result written after it:
+// running while the run is live, dead mid-box otherwise.
 type RunningStep struct {
 	StepID  string
 	Attempt int
 	Since   time.Time
 }
 
-// Running derives the in-flight steps from the journal alone — the start
-// records against the results — newest first. Any reader of a live journal
-// (the live view, a future status command) shares this one derivation.
+// Running is the steps whose last start has no result on a later line, newest
+// first; not by timing, which an adopted result keeps from its own execution.
 func (rp *Replay) Running() []RunningStep {
-	last := map[string]StartRecord{}
-	for _, s := range rp.Starts {
-		last[s.StepID] = s
+	last := map[string]int{}
+	for i, s := range rp.Starts {
+		last[s.StepID] = i
 	}
 	var out []RunningStep
-	for id, s := range last {
-		if rec, ok := rp.LastByStep[id]; ok && !rec.Result.Timing.Finished.Before(s.Started) {
+	for id, i := range last {
+		s := rp.Starts[i]
+		if _, ok := rp.LastByStep[id]; ok && rp.settledAfter(id, i) {
 			continue
 		}
 		out = append(out, RunningStep{StepID: id, Attempt: s.Attempt, Since: s.Started})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Since.After(out[j].Since) })
 	return out
+}
+
+// settledAfter reports whether step id's last result was written after
+// Starts[i]. A Replay not read by Load holds no lines: its records settle.
+func (rp *Replay) settledAfter(id string, i int) bool {
+	if len(rp.startLine) != len(rp.Starts) {
+		return true
+	}
+	return rp.resultLine[id] > rp.startLine[i]
 }
 
 // Load replays a journal file. A torn final line (crash mid-append, so the
@@ -441,6 +455,7 @@ func Load(path string, log *slog.Logger) (*Replay, error) {
 	rp := &Replay{
 		Results:    map[Key]ResultRecord{},
 		LastByStep: map[string]ResultRecord{},
+		resultLine: map[string]int{},
 	}
 	sawHeader := false
 	for i, line := range lines {
@@ -489,6 +504,7 @@ func Load(path string, log *slog.Logger) (*Replay, error) {
 			}
 			rp.Results[Key{rec.StepID, rec.InputHash}] = rec
 			rp.LastByStep[rec.StepID] = rec
+			rp.resultLine[rec.StepID] = i
 		case KindCost:
 			var rec CostRecord
 			if err := json.Unmarshal(line, &rec); err != nil {
@@ -513,6 +529,7 @@ func Load(path string, log *slog.Logger) (*Replay, error) {
 				return nil, fmt.Errorf("failure: journal %s: line %d: start record: %w", path, i+1, err)
 			}
 			rp.Starts = append(rp.Starts, rec)
+			rp.startLine = append(rp.startLine, i)
 		case KindRunEnd:
 			var rec RunEndRecord
 			if err := json.Unmarshal(line, &rec); err != nil {

@@ -388,7 +388,7 @@ func TestFollowOneTargetInNestedLoop(t *testing.T) {
 			frame = f
 		}
 	}
-	if frame.cap != "2 of up to 3" || frame.id != "epic/cycles@2/review_cycle" {
+	if frame.cap != "@2 of 2, up to 3" || frame.id != "epic/cycles@2/review_cycle" {
 		t.Errorf("nested frame %+v, want cycle 2's round 2 of up to 3", frame)
 	}
 	if f := m.frows[m.fsel]; f.id != target || f.status != "running" {
