@@ -1,24 +1,24 @@
-run   20260902-170408-d0feb66b   FAILED   task   it~ started 19:04   wall 15m00s
+run   d0feb66b   FAILED   task                       started 19:04   wall 15m00s
   now   nothing running   failed at review-cycle 2/3 > review   next: resume
 --------------------------------------------------------------------------------
-FLOW                                     | STEP
----------------------------------------- | -------------------------------------
-     implement                           |
-  +- review-cycle  @2 of 2, up to 3  unt | review-cycle 2/3 > review
-  |   > review                           |   status    FAIL
-  |     fix             if review.verdic |   reason    agent-failed
-  +------------------------------------^ |   attempt   1
-     merge           if review.verdict~  |   duration  3m00s
-                                         |   subject   I-1
-                                         |   title     graph: node editing
-                                         |   summary   modified by 2026-11-23-f~
-                                         | OUTPUT   attempt 1   output.log
-                                         | -------------------------------------
-                                         | prelude: fetch-pr #17 ok
-                                         | agent: claude --print ... started
-                                         | agent: exit 1
-                                         |
-                                         |
-                                         |
+FLOW                                                                   tab  STEP
+--------------------------------------------------------------------------------
+     implement     ok            3m00s
+  +- review-cycle  @2 of 2, up to 3 -------------------------------------------+
+  |   > review     FAIL          3m00s                                         |
+  |     fix        not reached                                                 |
+  +- until not evaluated yet --------------------------------------------------+
+     merge         not reached
+
+
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+review   FAIL   3m00s
 j/k move <-/-> review-cycle tab panes n problem h history c briefing p pause
 R resume   t/w/l views   f follow   q back

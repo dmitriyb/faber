@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -18,6 +19,7 @@ func newWatchCmd(deps Deps) *cobra.Command {
 	}
 	cmd.Flags().String("config", "orchestrator.yaml", "path to orchestrator.yaml")
 	cmd.Flags().String("color", "auto", "colour the view: auto|always|never (auto: a terminal that is not dumb, NO_COLOR unset)")
+	cmd.Flags().String("glyphs", "auto", "the view's frames and marks: auto|unicode|ascii (auto: unicode on a UTF-8 locale whose terminal draws a box glyph one cell wide)")
 	return cmd
 }
 
@@ -27,6 +29,12 @@ func newWatchCmd(deps Deps) *cobra.Command {
 func runWatchE(cmd *cobra.Command, args []string, deps Deps) error {
 	if deps.UI == nil {
 		return errors.New("faber watch: the live view requires the tui module, which is not wired into this binary")
+	}
+	glyphs, _ := cmd.Flags().GetString("glyphs")
+	switch glyphs {
+	case "auto", "unicode", "ascii":
+	default:
+		return usageErr(fmt.Errorf("faber watch: --glyphs must be auto, unicode or ascii, not %q", glyphs))
 	}
 	if !isTerminal(cmd.OutOrStdout()) || !isTerminal(os.Stdin) {
 		return usageErr(errors.New("faber watch: needs a terminal on stdin and stdout (pipe-friendly surfaces are `faber runs` and `--progress json`)"))
@@ -52,7 +60,7 @@ func runWatchE(cmd *cobra.Command, args []string, deps Deps) error {
 		}
 	}
 	return deps.UI.Run(cmd.Context(), UIOptions{
-		ConfigPath: configPath, Run: run, Color: color,
+		ConfigPath: configPath, Run: run, Color: color, Glyphs: glyphs,
 		Stdin: os.Stdin, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 	})
 }

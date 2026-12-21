@@ -205,9 +205,9 @@ func checklistLines(st style, classes []PreflightClass, w, budget, sel int) []st
 	iw := []int{indent + who, w - indent - who}
 	out := []string{st.dim(cols([]string{"  PREFLIGHT", "status", "detail"}, cw))}
 	for i, c := range classes {
-		line := cols([]string{"  " + st.dim(c.Name), st.status(c.State), c.Detail}, cw)
+		line := cols([]string{"  " + st.dim(c.Name), st.status(c.State), fit(c.Detail, w-cw[0]-cw[1])}, cw)
 		if i == sel {
-			line = st.rev(pad(stripSGR(line), w))
+			line = st.selectedRow(line)
 		}
 		out = append(out, line)
 		if c.State == "ok" {
@@ -224,7 +224,19 @@ func checklistLines(st style, classes []PreflightClass, w, budget, sel int) []st
 			if it.Fix != "" && len(what)+3+len(it.Fix) < iw[1] {
 				what += "   " + st.dim(it.Fix)
 			}
-			out = append(out, cols([]string{strings.Repeat(" ", indent) + st.ident(trunc(it.Who, who-1)), what}, iw))
+			// the reason is the point of the row: it wraps under itself, never cut
+			// a wrap in too narrow a column is a column of letters: the drill-down has it
+			pieces := []string{fit(what, iw[1])}
+			if iw[1] >= layout.WrapMin {
+				pieces = wordWrap(what, iw[1])
+			}
+			for k, piece := range pieces {
+				name := ""
+				if k == 0 {
+					name = st.ident(trunc(it.Who, who-1))
+				}
+				out = append(out, cols([]string{strings.Repeat(" ", indent) + name, piece}, iw))
+			}
 		}
 	}
 	return out
@@ -263,7 +275,7 @@ func drillPane(st style, m *model, c PreflightClass, w, h int) []string {
 			line = cols([]string{"  " + st.ident(it.Who), what}, []int{who + 2, w - who - 2})
 		}
 		if i == m.pfSel {
-			line = st.rev(pad(stripSGR(line), w))
+			line = st.selectedRow(line)
 		}
 		out = append(out, line)
 	}

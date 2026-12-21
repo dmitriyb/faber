@@ -3,7 +3,7 @@ workflow   task   preview: the flow before any run                              
 STEPS                                                                                                                                | > PARAMS   2 params
 ------------------------------------------------------------------------------------------------------------------------------------ | > STRUCTURE   1 loop
   step                        status       duration                                                                                  | v NEEDS   4 images   3 roles   4 templates   1 service   9 MISSING
-  implement                                                                                                                          |   PREFLIGHT    status       detail
+> implement                                                                                                                          |   PREFLIGHT    status       detail
   review-cycle                                       up to 3 iterations                                                              |   images       not checked  4 of 4
     review                                                                                                                           |   keys         MISSING      3 of 3 roles
     fix                                                                                                                              |                   implementer         key file not found

@@ -1,24 +1,24 @@
-run   20260902-170408-d0feb66b   FAILED   task   it~ started 19:04   wall 15m00s
+run   d0feb66b   FAILED   task                       started 19:04   wall 15m00s
   now   nothing running   failed at review-cycle 2/3 > review   next: resume
 --------------------------------------------------------------------------------
-STEPS                                    | STEP
----------------------------------------- | -------------------------------------
-  step                        status     |
-  implement                   ok         | review-cycle 2/3 > review
-  review-cycle                FAIL       |   status    FAIL
-    @1                        ok         |   reason    agent-failed
-    @2 I-1                    FAIL       |   attempt   1
-      review                  FAIL       |   duration  3m00s
-      fix                     not reache |   subject   I-1
-    @3                        not reache |   title     graph: node editing
-  merge                       not reache |   summary   modified by 2026-11-23-f~
-                                         | OUTPUT   attempt 1   output.log
-                                         | -------------------------------------
-                                         | prelude: fetch-pr #17 ok
-                                         | agent: claude --print ... started
-                                         | agent: exit 1
-                                         |
-                                         |
-                                         |
+STEPS                                                                  tab  STEP
+--------------------------------------------------------------------------------
+  step                        status       duration
+  implement                   ok           3m00s
+  review-cycle                FAIL                   2 of up to 3
+    @1                        ok           9m00s     review . fix
+    @2 I-1                    FAIL         3m00s
+    > review                  FAIL         3m00s     agent-failed
+      fix                     not reached            after review
+    @3                        not reached            after review-cycle@2/review
+  merge                       not reached            after review-cycle@2/review
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+review   FAIL   3m00s
 j/k move -> open <- close tab panes n problem / filter h history c briefing
 p pause   R resume   t/w/l views   f follow   q back

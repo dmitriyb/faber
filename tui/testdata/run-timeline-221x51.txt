@@ -4,11 +4,10 @@ run   20260902-170408-d0feb66b   FAILED   task   item=I-1   repo=sandbox        
 TIMELINE   review-cycle 2/3   +/- zoom                                                       | STEP
 -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------
   in task             ------------------------------------------------------==============   |
-                      19:16:08        19:16:50        19:17:32        19:18:15        19:1   | review-cycle 2/3 > review
-  > review            ####################################################################   |   status    FAIL
+                      19:16:08        19:16:50        19:17:32        19:18:15               | review   FAIL   3m00s   attempt 1
+> review              ####################################################################   | review-cycle 2/3
                                                                                              |   reason    agent-failed
-  2s per column   letters: step initials, X failed, # one step   zoom x1                     |   attempt   1
-                                                                                             |   duration  3m00s
+  2s per column   letters: step initials, X failed, # one step   zoom x1                     |
                                                                                              |   subject   I-1
                                                                                              |   title     graph: node editing
                                                                                              |   summary   modified by 2026-11-23-format-v1, +5 -5 in 2 files
@@ -33,6 +32,7 @@ TIMELINE   review-cycle 2/3   +/- zoom                                          
                                                                                              | re-enter   printed on q
                                                                                              |   faber resume 20260902-170408-d0feb66b \
                                                                                              |     --interactive task/review-cycle@2/review
+                                                                                             |
                                                                                              |
                                                                                              |
                                                                                              |

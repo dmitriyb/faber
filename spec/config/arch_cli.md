@@ -250,7 +250,11 @@ view through the `UI` seam on `Deps` (the tui module; config never imports
 it). Both need stdin and stdout to be terminals: off one, bare `faber` stays
 the usage error — nothing that scrapes faber's output ever meets a screen —
 and `watch` refuses with exit 2 naming `faber runs` and `--progress json`.
-Without a UI wired, `watch` is a structured operational error. `watch`
+Without a UI wired, `watch` is a structured operational error. `watch
+--glyphs auto|unicode|ascii` (default `auto`, which bare `faber` uses too)
+reaches the view as `UIOptions.Glyphs`; any other value is refused with
+exit 2 before the terminal check, so a typo never needs a screen to show.
+The value names a glyph set the tui module owns. `watch`
 absolutises `--config` as `run` does, and `RunState(RunAudit)` is exported
 so the view and `faber runs` speak one state vocabulary.
 

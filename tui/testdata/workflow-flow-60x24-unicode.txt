@@ -1,0 +1,24 @@
+workflow   task   preview: the flow before any run   ~e.yaml
+────────────────────────────────────────────────────────────
+FLOW                                            tab  DETAILS
+────────────────────────────────────────────────────────────
+ ▸ implement    p50 3m00s  p90 3m00s
+╭ ↺ review-cycle  x3
+│    review     p50 4m00s  p90 4m00s
+│    fix        p50 5m00s  p90 5m00s
+╰
+   merge
+
+
+
+
+
+
+
+
+
+
+
+
+j/k move   enter open/close   tab/-> details   t/w views
+r run this workflow   q back

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"os"
 
@@ -12,8 +13,13 @@ import (
 // terminal sends for arrows and such.
 type key struct {
 	r    rune
-	name string // "up" | "down" | "left" | "right" | "enter" | "esc" | "pgup" | "pgdn" | ""
+	name string // "up" | "down" | "left" | "right" | "enter" | "esc" | "pgup" | "pgdn" | "cpr" | ""
+	col  int    // cpr: the column the terminal reported the cursor at
 }
+
+// probeGlyph asks where one ambiguous-width glyph leaves the cursor: the
+// answer, a cursor position report, arrives through the key reader.
+const probeGlyph = "\r─\x1b[6n\r  \r"
 
 // readKeys decodes stdin into keys until it closes. Escape sequences are
 // matched narrowly (CSI arrows and page keys); a lone ESC is "esc".
@@ -63,6 +69,13 @@ func readKeys(r io.Reader, out chan<- key) {
 				out <- key{name: "pgup"}
 			case "6~":
 				out <- key{name: "pgdn"}
+			default:
+				// a cursor position report, ESC [ row ; col R: the probe's answer
+				// Sscanf stops before a final byte that differs: Ctrl+arrow (1;5C) would read as a report
+				var row, col int
+				if n, err := fmt.Sscanf(string(seq), "%d;%dR", &row, &col); n == 2 && err == nil && seq[len(seq)-1] == 'R' {
+					out <- key{name: "cpr", col: col}
+				}
 			}
 		default:
 			if c < 0x80 {

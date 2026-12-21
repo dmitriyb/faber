@@ -72,7 +72,12 @@ a cursor position).
 
 ## Home
 
-Header (the config path, the clock), a rule, two panes, a rule, the
+Header (the config path, the clock — which gives way first, the path then
+keeping its tail behind `~`), a rule, two panes — under eighty columns, as
+on the Run screen, only the focused one the whole width, its title naming
+where `tab` goes (`tab  RUNS`, `tab  PROJECT`) when that fits and not in
+the preflight drill-down, which answers `esc`; the runs title gives up
+`other configs: n` there — a rule, the
 selected run's block, the footer. The project pane lists workflows with
 `name=<required>` / `name=default` params, then the **preflight as a
 checklist**: a dim header `PREFLIGHT   status   detail`, then one line per
@@ -101,14 +106,22 @@ the tag hash it was looked up under, so `MISSING` is checkable against
 keys fact, not listed as a problem. The runs
 pane is the `faber runs` table with wall and a `now` column (the live run's
 breadcrumb), folding to id / state / now under a hundred columns; the
-selection is a full reverse-video row. Live runs are pinned at the top
+selection is the plate. A cell is whole or left out: a workflow's params
+list the ones that fit whole and `+k`, a preflight fact that does not fit
+is dropped (the drill-down has it whole), a problem's reason wraps under
+itself, a `now` breadcrumb too long for its column is not drawn and its
+`running` goes first. Under a hundred columns a run id shows its tail
+(`4fc8c4f3`), in the table and in the selected run's block, as in the Run
+header; that block's parts (id, workflow, state, started) are whole or
+left out from the end, and so are the `now` line's. Live runs are pinned at the top
 whatever their age, with a blank line under the block and the count in
 the title (`LIVE 2`); the history beneath is newest first and scrolls so
 the cursor stays visible while the live block never scrolls away. `/`
 filters the table over id, name, workflow and state (`live`, `failed`,
 `epic`), the title names the filter, and esc clears it before it quits. Below: `now` (the running step with
 elapsed and p50), `last` (the newest settlement) — computed on refresh,
-never while drawing. A quiet live run gets no `next` line: the journal
+never while drawing; the `now` line's parts are fitted to the width when
+drawn. A quiet live run gets no `next` line: the journal
 cannot say what the scheduler waits on, so the view does not guess. Keys: `tab` (or
 left/right) moves the focus between the runs and the workflows pane;
 `j`/`k` move within it; enter opens the selected run, or — with the
@@ -126,7 +139,26 @@ Header (id, state badge, workflow, name, params; started and wall on the
 right), the **now/next strip** — the newest running step with elapsed and
 median, `+n more running`; or `nothing running · failed at <crumb> · next:
 resume`; or the last settlement — a rule, then the left view beside STEP
-over OUTPUT, and the footer.
+over OUTPUT, and the footer. Each header part needs a width, read from the
+layout file: under a hundred columns the id shows its tail (`d0feb66b`, the
+CLI still takes only the whole id or a name) and the params are left out,
+and the strip says `slow` without `usually …`; a part that does not fit is
+left out whole — the clock first, then the params from the end (`+k` when
+that fits).
+
+**Widths.** From 100 columns the Run screen has two panes, the left view
+taking half on the flow and 42% on the tree and the timeline. From 80 it
+shows one pane the whole width: the view, with the selected row's line
+beneath it (name, status, duration, attempt, and `when …` when it fits
+whole), and `tab` moves to STEP over OUTPUT and on, as it cycles the focus
+— the pane with the focus is the one drawn, and its title names where `tab`
+goes (`tab  STEP` on the list, `tab  OUTPUT` on STEP, `tab  FLOW`, `STEPS`
+or `TIMELINE` on OUTPUT), when that fits beside the title whole. From 40 columns the flow's frames are drawn as their
+left guides alone, two cells a level (`╭ ↺ cycles`, `│`, `╰ until …`), with
+no right edges. Below 40×16 the screen is one line, `need 40x16, have
+WxH`. Narrowing gives up, in order, the steering values (the tree's
+notes), the durations, and only then the names' tails; the timeline's
+legend gives up its parts from the end.
 
 - **tree**: the report's reading order (`pipeline.RunReport.ReadingOrder`)
   folded exactly as the text report folds it, plus live states: plain steps;
@@ -153,22 +185,32 @@ over OUTPUT, and the footer.
   subjects are read through a cache keyed by each events file's size and
   mtime, so a tick reads only what grew. The status column is the vocabulary of the
   report and the stream (ok, FAIL, HALT, not needed, not reached, absent,
-  running); the selection is a full reverse-video row; the window scrolls
-  to keep it visible.
-- **flow**: the workflow as the author wrote it, vertical. Steps are
-  lines in dependency order, each with its facts in fixed columns: `if …`
-  for a guard (the author's condition whole, step references rewritten
-  to leaf names — the structure is read from iteration 1, which carries
-  no loop gate), `after …` for a `depends_on` (an edge out of a selector
-  is the loop's plumbing and is not one). A sub-workflow is a group row
-  naming its workflow with the body one level in, no frame, since it
-  does not repeat. A loop is a frame:
-  `+- name  x5  until …  ---+` opening it, its body indented inside, and
-  `+-----^` closing it — the `^` is the repeat. A generate is a line
-  naming its source, target and bound, with its instances side by side
-  beneath it on a run, indented inside the frames the generate is in and
-  no deeper; an instance reads `running` while any of its nodes is in a
-  box of a live run, as the tree and the instance list read it. No edges are drawn: faber workflows are sequences
+  running); the selection is the plate; a note is whole or not drawn;
+  the window scrolls to keep it visible.
+- **flow**: the workflow as the author wrote it, vertical, showing its
+  structure and its state — never a condition. Steps are lines in
+  dependency order: the name, the status, the duration, `xN` when the step
+  took more than one attempt, and the outputs some `when` or `until` reads
+  (`verdict=approved`, `done=false`) — the values that steer the run, each
+  whole or not drawn. The name and status columns are as wide as what the
+  pane shows, the status column measured over every iteration so paging
+  never moves it. A guard, a `depends_on` and a loop's exit are read in
+  STEP. A sub-workflow is a group row naming its workflow with the body one
+  level in, no frame, since it does not repeat. A loop is a frame:
+  `╭─ ↺ name  x5 ──╮` opening it, its body inside, and a closing edge that
+  says how the shown iteration ended — `until held: loop ended`, `until did
+  not hold: next @4`, `until never held: exhausted`, `until not evaluated
+  yet` (a loop still running), and nothing for a loop whose `until` reads no
+  step — read
+  from the iterations the journal holds and the loop's rollup (the journal
+  records no evaluation of `until`, so a later iteration means it did not
+  hold and an ok loop's last one means it did). A caption too long for its
+  frame gives up its tail a part at a time (`@1 of 2, up to 5`, `@1 of 2`,
+  `@1`) so the corner stays. A generate is a line with its name and state;
+  on a run its instances sit side by side beneath it, indented inside the
+  frames the generate is in and no deeper; an instance reads `running`
+  while any of its nodes is in a box of a live run, as the tree and the
+  instance list read it. No edges are drawn: faber workflows are sequences
   with guards and loops, and the only true fan-out is a generate. On a run
   each frame's body carries the journal's state for one iteration, the
   latest until another is picked: its opening edge reads `@3 of 8, up to
@@ -179,28 +221,29 @@ over OUTPUT, and the footer.
   `implement` in `cycles`, `cycles`; on `review` in `review-cycle`,
   `review-cycle` within the shown `cycles` iteration), the cursor staying
   on the same row of the structure and STEP reading it in the iteration
-  now shown. That frame's caption is in reverse video and the footer
-  names it when it has more than one iteration; a row in no frame has no
-  arrows. A frame whose body holds no step and no generate of its own,
-  only frames, is paged from its opening edge: the cursor rests there,
-  with the selection bar; no other edge is a stop. A nested frame pages
-  within the outer frame's shown iteration, and paging the outer one
-  returns the frames inside it to their latest. Paging turns follow off;
-  `f` turns it on and returns every frame to its latest. `enter` on a
-  generate replaces the rows with its instances, one per item (id, title,
-  status, duration, `running` while any of its nodes is in a box), and
-  `enter` on an instance with its workflow's flow carrying that
-  instance's state, paged the same way; the FLOW title carries the path
-  (`FLOW   epic > tasks > I-3 (task)`), `esc` and backspace go up a level
-  with the cursor back where it was (left pages, so it does not go up
-  here), the levels are re-derived from the run at every tick, opening
-  one turns follow off and `f` returns to the top. The same rows draw the
-  workflow preview with `x5` for the cap, no status column, and a cursor
-  that skips every edge.
+  now shown. That frame is drawn in the accent colour and the footer names
+  it when it has more than one iteration; a row in no frame has no arrows.
+  A frame whose body holds no step and no generate of its own, only
+  frames, is paged from its opening edge: the cursor rests there, with the
+  plate; no other edge is a stop. A nested frame pages within the outer
+  frame's shown iteration, and paging the outer one returns the frames
+  inside it to their latest. Paging turns follow off; `f` turns it on and
+  returns every frame to its latest. `enter` on a generate replaces the
+  rows with its instances, one per item (id, title, status, duration,
+  `running` while any of its nodes is in a box; the titles one column,
+  whole, or left out together), and `enter` on an
+  instance with its workflow's flow carrying that instance's state, paged
+  the same way; the FLOW title carries the path (`FLOW   epic > tasks >
+  I-3 (task)`), `esc` and backspace go up a level with the cursor back
+  where it was (left pages, so it does not go up here), the levels are
+  re-derived from the run at every tick, opening one turns follow off and
+  `f` returns to the top. The same rows draw the workflow preview with
+  `x5` for the cap, p50 and p90 in place of the state, no closing verdict,
+  and a cursor that skips every edge.
 - **timeline**: one level at a time, drilled down by id prefix. At the
   top, one row per outermost iteration (`review-cycle@2`) or top-level
   step; a group's bar is the executed attempts' step initials (`X` for a
-  failure) coloured by status, a step's a solid bar, on an axis scaled to
+  failure) coloured by status, a step's a solid bar (the glyph set's bar), on an axis scaled to
   the level's own span and the width, the running step extended to now. A
   column keeps the first letter written into it, so a short step is never
   hidden by the long one after it at a coarse scale. Enter on a group (an
@@ -210,15 +253,27 @@ over OUTPUT, and the footer.
   wide bars; nesting goes as deep as the ids do. The breadcrumb above the
   axis carries the full path (`cycles 21/45 > review-cycle 1/3`), and one
   dim line draws the parent's bar with this level's window marked, so the
-  place in the whole run stays visible. Right arrow drills in and left
+  place in the whole run stays visible; an axis time that does not fit is
+  not drawn. Right arrow drills in and left
   arrow goes one level up with the cursor back on the row entered (enter,
   esc and backspace are aliases of the two); esc at the top leaves the
   run. The timeline has its own cursor, the selected row is the selection
   bar, STEP and OUTPUT follow a selected step. `+`/`-` zoom the columns
   by powers of two within a level, the window centred on the selected row.
-- **STEP**: breadcrumb, status, reason or since, attempt, duration, usually,
-  outputs, the attempt's subject (`subject`, `title`, `summary` rows from
-  its newest `subject` event, an empty field left out), then the hooks'
+- **STEP**: in groups, each a table whose columns are its own. The head
+  line — the step's name, status, duration (`slow` past the p90), attempt
+  — and the crumb of where it sits; `since` or `reason`. *Why it ran*:
+  `when` (its guard, leaf names), `after` (its `depends_on`), and on the
+  flow the paged loop's `until`, each whole, with its outcome — `held`,
+  `did not hold`, `not evaluated yet`, the loop's as on its closing edge —
+  in one column past the longest condition, or every outcome under its
+  condition when that does not fit. *What it gave*: every output on its
+  own line, names aligned, a long value wrapped in its column — or, when
+  that column is narrower than the layout file's `wrap_min`, every value
+  wrapped under its name; the
+  attempt's subject (`subject`, `title`, `summary` rows from its newest
+  `subject` event, an empty field left out). Then the history (its parts
+  whole or left out, `h to switch` first), then the hooks'
   own account of the step — `hook events` with the count, each event one
   line (continued on the next when the pane is too narrow, a name longer
   than the line split, never cut): its name, `from` the hook that wrote it, and its `result` field
@@ -241,7 +296,11 @@ over OUTPUT, and the footer.
   are events and the screen is tall enough); when short it keeps its
   first lines — the newest attempt's — and its title says how many more
   lie below (`4 more below`), all of them reachable with STEP focused; no
-  block when no hook wrote anything. A halt
+  block when no hook wrote anything. On the flow, a loop's edge has its own
+  STEP (the loop, its caption, `until` and its outcome, or `ends at its cap`
+  for a loop with no `until` the run can check); a generate its source,
+  workflow, bound and item count; an instance its workflow and its steps by
+  state. A halt
   event's `next` sentence replaces `resume` on the now strip's
   `failed at … next:`. **OUTPUT**: the newest attempt's `output.log` tail,
   terminal-sanitized, as the events are; `c` switches it to the attempt's
@@ -252,7 +311,7 @@ over OUTPUT, and the footer.
   choice holds across selections. **Both scroll**: `tab` cycles the
   Run screen's focus from the list to STEP to OUTPUT and back (left and
   right keep their meaning on the list, so they do not switch panes here);
-  the focused pane's title is drawn in reverse, `j`/`k` and the page keys
+  the focused pane's title is drawn behind the pointer in the accent colour (`▸ STEP`), `j`/`k` and the page keys
   move it a row or ten — STEP by a line cursor the window keeps in view,
   `enter` opening or closing the attempt or event under it — and its
   title says how much lies above (`STEP   3 above`, `OUTPUT   attempt 1
@@ -274,7 +333,12 @@ one step if there is one (a timeline level, the details pane, a prompt)
 and otherwise leaves the screen, which `q` always does; `r`, `p`, `R`
 run, pause and resume the run under the cursor on Home or the run on
 screen. The footer lists every key the screen answers to, and folds onto
-a second row on a narrow terminal rather than dropping one. On the Run
+a second row on a narrow terminal rather than dropping one; when two rows
+cannot hold it, the footer is `? keys   q back` (`q` with the screen's own
+word: `quit` on Home), and `?` shows every key, in as many columns as the
+rows need and holding the keys while it is open (only `?` and `esc` close
+it; it closes too when the footer can list every key again),
+the screen answers to over the screen until `?` or `esc`. On the Run
 screen: `j`/`k` and arrows move (and turn follow off), page keys jump ten,
 `n` the next FAIL/HALT/WAIT — each on the cursor of the view shown — `/` a filter over id, name and status, `f`
 toggles follow (selection on the newest running step, else the first
@@ -296,8 +360,14 @@ exit, their body listed once (nested loops framed the same way, in
 dependency order), generate nodes, sub-workflows — with no status column,
 since nothing has state. STRUCTURE lists loop shapes once (`cycles >
 review-cycle, up to 5`), never the unrolled iterations. The right pane
-is **blocks that start folded**, each one summary line, so the screen
-holds the minimum and opens on request: `PARAMS   2 params`, `STRUCTURE
+is **blocks that start folded**, each one summary line whose parts are
+whole — counts give way before the verdict after them, so `NEEDS … 9
+MISSING` keeps its `9 MISSING` — so the screen holds the minimum and opens
+on request. Under a hundred columns, as on the Run screen, the screen
+draws one pane the whole width: the flow or the tree (`tab  DETAILS`), or
+the blocks under a `DETAILS` title (`tab  FLOW` or `tab  STEPS`), `tab`
+moving between them as it moves the cursor today; the flow's frames are
+left guides under eighty, and below 40×16 the screen asks for room: `PARAMS   2 params`, `STRUCTURE
 1 loop`, `NEEDS   4 images   3 roles   4 templates   1 service   ok` — Home's
 checklist narrowed to this workflow's templates (images, keys, hooks,
 credentials; the config line has no per-workflow meaning), the same
@@ -310,7 +380,9 @@ on_failure, then sub-blocks `hooks   2 of 4 set   ok` (all four hooks
 listed when open, `none` where unset, each path's state), `inputs/outputs`
 (bindings as the YAML wrote them, outputs with their type), the agent
 line (skill, model, effort, tools), and `history` (p50 in the summary,
-the distribution when open, always all runs of this workflow). Nothing
+the distribution when open, always all runs of this workflow). Inside a block
+the columns are the block's own and every fact is whole or left out; a
+guard wraps rather than being cut. Nothing
 opaque — env, volumes, packages — is shown. A block with a MISSING opens
 itself once; after that the user's fold wins. `tab` moves the cursor to
 the pane, where `j`/`k` walk the block heads (marked `>` closed, `v`

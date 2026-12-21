@@ -11,30 +11,48 @@ import (
 func renderHome(f *frame, st style, m *model) {
 	w, h := f.w, f.h
 	now := m.now()
-	f.put(0, pad(st.chrome("faber")+"   "+displayPath(m.project.Path), w-8)+now.Format("15:04:05"))
+	path, clock := displayPath(m.project.Path), now.Format("15:04:05")
+	if 8+vis(path)+1+vis(clock) > w {
+		clock = "" // the clock goes before the project's path
+	}
+	head := st.chrome("faber") + "   " + tail(path, w-8)
+	f.put(0, pad(head, w-vis(clock))+clock)
 	f.put(1, st.rule(w))
-	leftW := w * 3 / 10
-	if leftW < 36 {
-		leftW = 36
-	}
-	if leftW > 66 {
-		leftW = 66
-	}
+	hp := layout.Home
+	leftW := clamp(w*hp.Share/100, hp.Min, hp.Max)
 	rightW := w - leftW - 3
 	bodyH := h - 2 - 1 - 5 - 1 // header+rule, rule, selected block, footer
 	if bodyH < 4 {
 		bodyH = 4
 	}
-	left := projectPane(st, m, leftW, bodyH)
-	right := runsPane(st, m, rightW, bodyH)
-	for i, row := range panes(st, [][]string{left, right}, []int{leftW, rightW}, bodyH) {
-		f.put(2+i, row)
+	if w < layout.Tiers.HomeTwo {
+		// one pane, the focused one, as the Run screen does under its two-pane width
+		body := tabHint(st, padRows(runsPane(st, m, w, bodyH), bodyH), 0, "PROJECT", w)
+		if m.focus == "workflows" {
+			body = padRows(projectPane(st, m, w, bodyH), bodyH)
+			if m.pfDrill == "" { // the drill-down answers esc, not tab
+				body = tabHint(st, body, 0, "RUNS", w)
+			}
+		}
+		for i, row := range body {
+			f.put(2+i, row)
+		}
+	} else {
+		left := projectPane(st, m, leftW, bodyH)
+		right := runsPane(st, m, rightW, bodyH)
+		for i, row := range panes(st, [][]string{left, right}, []int{leftW, rightW}, bodyH) {
+			f.put(2+i, row)
+		}
 	}
 	y := 2 + bodyH
 	f.put(y, st.rule(w))
 	y++
 	if sel := m.selectedRun(); sel != nil {
-		f.put(y, st.chrome("SELECTED")+"   "+st.ident(sel.ID)+"   "+sel.Workflow+"   started "+sel.Started.Local().Format("2006-01-02 15:04")+"   "+st.status(sel.State))
+		id := sel.ID
+		if w < layout.IDFull {
+			id = runIDTail(id)
+		}
+		f.put(y, st.chrome("SELECTED")+"   "+fitLead([]string{st.ident(id), sel.Workflow, st.status(sel.State), "started " + sel.Started.Local().Format("2006-01-02 15:04")}, w-11, "   "))
 		lines := m.selectedRunLines()
 		for i := 0; i < 3; i++ {
 			if i < len(lines) {
@@ -76,9 +94,9 @@ func projectPane(st style, m *model, w, h int) []string {
 				ps = append(ps, pr.Name+"=?")
 			}
 		}
-		line := cols([]string{"  " + st.ident(wf.Name), strings.Join(ps, "  ")}, widths)
+		line := cols([]string{"  " + st.ident(wf.Name), fitParts(ps, w-14, "  ")}, widths)
 		if m.focus == "workflows" && i == m.wfSel {
-			line = st.rev(pad(stripSGR(line), w))
+			line = st.selectedRow(line)
 		}
 		out = append(out, line)
 	}
@@ -110,15 +128,19 @@ func runsPane(st style, m *model, w, h int) []string {
 	if m.rfilter != "" {
 		title += "   " + st.dim("filter "+m.rfilter)
 	}
-	if w >= 70 {
+	if w >= 70 && m.termW >= layout.Tiers.HomeTwo { // alone, the pane's title carries the tab hint instead
 		title = pad(title, w-20) + st.dim(fmt.Sprintf("other configs: %d", m.otherRuns()))
 	}
 	out := []string{title, st.rule(w), ""}
 	wide := w >= 100
 	widths := []int{28, 12, 11, 11, 18, 11, w - 91}
 	header := []string{"  run id", "name", "workflow", "state", "started", "wall", "now"}
+	tail := m.termW > 0 && m.termW < layout.IDFull
 	if !wide {
 		widths = []int{27, 10, w - 37}
+		if tail {
+			widths = []int{12, 10, w - 22}
+		}
 		header = []string{"  run id", "state", "now"}
 	}
 	out = append(out, st.dim(cols(header, widths)))
@@ -140,18 +162,27 @@ func runsPane(st style, m *model, w, h int) []string {
 		}
 		nowCol := ""
 		if r.Now != "" {
-			nowCol = st.ident(crumb(r.Now, r.Workflow, r.bounds)) + "   " + st.status("running")
+			// the live step whole, its word too when it fits; never a cut breadcrumb
+			c := st.ident(crumb(r.Now, r.Workflow, r.bounds))
+			nowCol = fit(c, widths[len(widths)-1])
+			if full := c + "   " + st.status("running"); vis(full) <= widths[len(widths)-1] {
+				nowCol = full
+			}
 		}
-		cells := []string{"  " + st.ident(r.ID), name, r.Workflow, st.status(r.State), r.Started.Local().Format("2006-01-02 15:04"), wall, nowCol}
+		id := r.ID
+		if tail {
+			id = runIDTail(id)
+		}
+		cells := []string{"  " + st.ident(id), name, r.Workflow, st.status(r.State), r.Started.Local().Format("2006-01-02 15:04"), wall, nowCol}
 		if !wide {
-			cells = []string{"  " + st.ident(r.ID), st.status(r.State), nowCol}
+			cells = []string{"  " + st.ident(id), st.status(r.State), nowCol}
 		}
 		line := cols(cells, widths)
 		switch {
 		case i == m.runSel && m.focus == "runs":
-			line = st.rev(pad(stripSGR(line), w))
+			line = st.selectedRow(line)
 		case i == m.runSel:
-			line = st.dim(">") + line[1:] // the remembered selection, unfocused
+			line = st.dim(st.gl().Ptr) + line[1:] // the remembered selection, unfocused
 		}
 		return line
 	}
@@ -197,15 +228,29 @@ func sameConfig(journaled, project string) bool {
 	return strings.HasSuffix(journaled, "/"+project) || strings.HasSuffix(project, "/"+journaled)
 }
 
-// putFooter draws the key legend on the last row, with the CLI equivalent
-// on the right when it fits; on a narrow terminal the legend folds onto a
-// second row above rather than dropping a key.
+// putFooter draws the key legend; past layout.FooterRows rows it folds to
+// "? keys" rather than drop a key.
 func putFooter(f *frame, st style, m *model, keys [][2]string, equiv string) {
-	rows := footerRows(st, f.w, keys, equiv)
+	rows, folded := footerLines(st, f.w, keys, equiv)
+	m.footerKeys, m.footerFolded = keys, folded
 	m.footerRows = len(rows)
 	for i, r := range rows {
 		f.put(f.h-len(rows)+i, r)
 	}
+}
+
+func footerLines(st style, w int, keys [][2]string, equiv string) ([]string, bool) {
+	rows := footerRows(st, w, keys, equiv)
+	if len(rows) <= layout.FooterRows {
+		return rows, false
+	}
+	folded := st.chrome("?") + " keys"
+	for _, k := range keys {
+		if k[0] == "q" {
+			folded += "   " + st.chrome("q") + " " + k[1]
+		}
+	}
+	return []string{folded}, true
 }
 
 func footerRows(st style, w int, keys [][2]string, equiv string) []string {
@@ -227,12 +272,16 @@ func footerRows(st style, w int, keys [][2]string, equiv string) []string {
 		}
 		return []string{one}
 	}
-	// two rows: fill the first while it fits, the rest on the second
-	cut := len(parts)
-	for cut > 1 && vis(line(parts[:cut])) > w {
-		cut--
+	// fill each row while it fits; the caller folds what takes too many
+	var rows []string
+	for len(parts) > 0 {
+		cut := len(parts)
+		for cut > 1 && vis(line(parts[:cut])) > w {
+			cut--
+		}
+		rows, parts = append(rows, line(parts[:cut])), parts[cut:]
 	}
-	return []string{line(parts[:cut]), line(parts[cut:])}
+	return rows
 }
 
 // elapsedText renders "since" as elapsed from now.

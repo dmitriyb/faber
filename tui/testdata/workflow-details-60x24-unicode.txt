@@ -1,0 +1,24 @@
+workflow   task   preview: the flow before any run   ~e.yaml
+────────────────────────────────────────────────────────────
+▸ DETAILS                                          tab  FLOW
+────────────────────────────────────────────────────────────
+▸ PARAMS   2 params
+▸ STRUCTURE   1 loop
+▾ NEEDS   4 images   3 roles   4 templates   9 MISSING
+  PREFLIGHT    status       detail
+  images       not checked  4 of 4
+  keys         MISSING      3 of 3 roles
+                  implementer         key file not found
+                  merger              key file not found
+                  +1 more
+  hooks        MISSING      5 slots in 3 templates
+                  fix/context         ./hooks/fetch-change
+                                      missing
+                  implement/context   ./hooks/gather-context
+                                      missing
+                  +3 more
+  credentials  MISSING      resolver missing, 1 service
+                  resolver            ./hooks/get-token
+                                      missing
+j/k move enter open/close tab/<- flow r run this workflow
+q back

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -232,8 +233,14 @@ func TestFlowOpensAGenerateOnARun(t *testing.T) {
 	if d := m.frows[0].dur; d != "3m00s" {
 		t.Errorf("I-1's duration %q, want 3m00s", d)
 	}
-	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "| tasks[I-1]") || !strings.Contains(frame, "select a step for its details") {
-		t.Errorf("STEP does not read the selected instance as a group:\n%s", frame)
+	frame := m.render(221, 51).plain()
+	if !regexp.MustCompile(`(?m)\| tasks *$`).MatchString(frame) {
+		t.Errorf("the instance's STEP lacks its generate under it:\n%s", frame)
+	}
+	for _, want := range []string{"| I-1   running   3m00s", "title     graph: node editing", "workflow  task", "enter opens its flow", "> I-1     graph: node editing  running", "  I-2     cli: flags           running"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("the selected instance's STEP or its row lacks %q:\n%s", want, frame)
+		}
 	}
 	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "FLOW   epic > tasks   ") || !strings.Contains(frame, "esc up") || m.follow {
 		t.Errorf("the instance list's path, footer or follow (%v):\n%s", m.follow, frame)
@@ -248,7 +255,7 @@ func TestFlowOpensAGenerateOnARun(t *testing.T) {
 		t.Errorf("I-1 review-cycle %q, want @2 of 2", f.cap)
 	}
 	m.fsel = review
-	frame := m.render(221, 51).plain()
+	frame = m.render(221, 51).plain()
 	for _, want := range []string{"FLOW   epic > tasks > I-1 (task)", "<-/-> review-cycle", "subject   T-1"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("I-1's flow lacks %q:\n%s", want, frame)

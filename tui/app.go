@@ -24,30 +24,34 @@ type model struct {
 	now    func() time.Time
 	screen string // "home" | "run"
 
-	project    *Project
-	runs       []RunRow
-	shown      []RunRow // the runs Home lists: this config's, through the Home filter
-	rfilter    string   // the Home filter over id, name, workflow and state
-	runSel     int      // the cursor over shown
-	wfSel      int      // over the workflows, then the preflight classes
-	pfDrill    string   // the preflight class drilled into; "" = the checklist
-	pfSel      int      // the drill-down's cursor
-	focus      string   // Home: "runs" | "workflows"
-	stats      History
-	hscope     string          // the history scope in force: ScopeAllRuns or ScopeThisRun
-	preview    bool            // the Run screen is a static workflow preview (no journal)
-	pfocus     bool            // the preview's right pane has the cursor
-	psel       int             // the preview pane cursor, over block heads
-	popen      map[string]bool // which preview blocks are open
-	plines     []pline         // the preview pane as last drawn, for the cursor
-	pauto      map[string]bool // blocks a problem has opened once; the user's fold wins after
-	footerRows int             // how many rows the last footer took (1, or 2 when narrow)
-	cache      *replayCache
-	irs        *irCache
-	statsVer   int      // the cache version the stats were computed at (-1 = never)
-	selLines   []string // Home's now/last lines for the selected run, computed in refresh
-	ticks      int
-	loadErr    string // the last store error, shown instead of an empty table
+	project      *Project
+	runs         []RunRow
+	shown        []RunRow // the runs Home lists: this config's, through the Home filter
+	rfilter      string   // the Home filter over id, name, workflow and state
+	runSel       int      // the cursor over shown
+	wfSel        int      // over the workflows, then the preflight classes
+	pfDrill      string   // the preflight class drilled into; "" = the checklist
+	pfSel        int      // the drill-down's cursor
+	focus        string   // Home: "runs" | "workflows"
+	stats        History
+	hscope       string          // the history scope in force: ScopeAllRuns or ScopeThisRun
+	preview      bool            // the Run screen is a static workflow preview (no journal)
+	pfocus       bool            // the preview's right pane has the cursor
+	psel         int             // the preview pane cursor, over block heads
+	popen        map[string]bool // which preview blocks are open
+	plines       []pline         // the preview pane as last drawn, for the cursor
+	pauto        map[string]bool // blocks a problem has opened once; the user's fold wins after
+	footerRows   int             // how many rows the last footer took (1, or 2 when narrow)
+	footerKeys   [][2]string     // the keys the last footer listed, for ? to show
+	footerFolded bool            // the last footer was "? keys": ? answers
+	keysOpen     bool            // ? is showing every key
+	cache        *replayCache
+	irs          *irCache
+	statsVer     int      // the cache version the stats were computed at (-1 = never)
+	selLines     []string // Home's now/last lines for the selected run, computed in refresh
+	selNow       []string // the now line's parts, fitted to the width when drawn
+	ticks        int
+	loadErr      string // the last store error, shown instead of an empty table
 
 	run      *RunView
 	rows     []row
@@ -65,6 +69,8 @@ type model struct {
 	tzoom    int                      // the timeline zoom exponent (columns x 2^tzoom)
 	view     string                   // "tree" | "flow" | "timeline"
 	rfocus   string                   // Run: "" (the list) | "step" | "output" — the pane j/k scroll
+	termW    int                      // the terminal's width this frame: the tiers go by it, not by a pane's
+	probing  bool                     // --glyphs auto on a UTF-8 locale: the terminal's first cursor report may still take unicode back
 	soff     int                      // STEP rows dropped from the top
 	scur     int                      // STEP's line cursor while it has the focus
 	hopen    map[string]bool          // hook-event folds the user set, by step|attempt|event key
@@ -93,7 +99,8 @@ type prompt struct {
 }
 
 func newApp(o Options, uo config.UIOptions) *model {
-	return &model{opts: o, uo: uo, st: style{color: uo.Color}, now: o.Now, screen: "home", focus: "runs", view: "tree", follow: true,
+	g, probing := glyphsFor(uo.Glyphs, os.Getenv)
+	return &model{opts: o, uo: uo, st: style{color: uo.Color, g: g}, probing: probing, now: o.Now, screen: "home", focus: "runs", view: "tree", follow: true,
 		hscope: ScopeAllRuns, popen: map[string]bool{"step": true}, pauto: map[string]bool{}, open: map[string]bool{}, alerted: map[string]bool{}, cache: newReplayCache(o.Store), irs: newIRCache(), statsVer: -1}
 }
 
@@ -297,13 +304,18 @@ func (m *model) otherRuns() int {
 
 // selectedRunLines are Home's now / last lines for the selection, as the
 // last refresh computed them. Rendering never loads.
-func (m *model) selectedRunLines() []string { return m.selLines }
+func (m *model) selectedRunLines() []string {
+	if m.selNow == nil {
+		return m.selLines
+	}
+	return append([]string{m.nowParts(m.selNow)}, m.selLines[1:]...)
+}
 
 // computeSelectedLines derives the selection's now and last lines from a
 // cached replay. Nothing is written about what a quiet live run waits on:
 // the journal cannot say, so the view does not guess.
 func (m *model) computeSelectedLines() {
-	m.selLines = nil
+	m.selLines, m.selNow = nil, nil
 	sel := m.selectedRun()
 	if sel == nil {
 		return
@@ -318,6 +330,7 @@ func (m *model) computeSelectedLines() {
 	m.rows = treeRows(v, m.open, m.now())
 	m.target = followTarget(v, m.rows)
 	lines := []string{m.nowStrip(m.st)}
+	m.selNow, _ = m.nowLineParts(m.st)
 	if _, ok := m.nowLine(m.st); ok {
 		if last := m.lastLine(m.st); last != "" {
 			lines = append(lines, last)
@@ -544,6 +557,11 @@ func (m *model) render(w, h int) *frame {
 	m.hmemo = map[string][]hookAttempt{}
 	defer func() { m.hmemo = nil }()
 	f := newFrame(w, h)
+	m.termW = w
+	if w < layout.Tiers.FloorW || h < layout.Tiers.FloorH {
+		f.put(0, fmt.Sprintf("need %dx%d, have %dx%d", layout.Tiers.FloorW, layout.Tiers.FloorH, w, h))
+		return f
+	}
 	switch {
 	case m.screen == "run" && m.preview:
 		renderWorkflow(f, m.st, m)
@@ -551,6 +569,12 @@ func (m *model) render(w, h int) *frame {
 		renderRun(f, m.st, m)
 	default:
 		renderHome(f, m.st, m)
+	}
+	if !m.footerFolded {
+		m.keysOpen = false // the footer lists every key again: nothing to show
+	}
+	if m.keysOpen {
+		m.putKeys(f, h-3-m.footerRows)
 	}
 	if m.prompt != nil {
 		f.put(h-1, m.st.chrome(m.prompt.label)+" "+m.prompt.text+"_")
@@ -773,11 +797,59 @@ func (m *model) closeLevel() {
 	}
 }
 
+// startProbe asks the terminal how wide it draws a box glyph, once, when
+// --glyphs auto found a UTF-8 locale.
+func (m *model) startProbe(w io.Writer) {
+	if m.probing {
+		io.WriteString(w, probeGlyph)
+	}
+}
+
+// putKeys draws every key of the screen over its body, in as many
+// columns as the rows need.
+func (m *model) putKeys(f *frame, rows int) {
+	st := m.st
+	f.put(3, st.chrome("KEYS")+st.dim("   ? or esc closes"))
+	f.put(4, st.rule(f.w))
+	kw, cw := 0, 0
+	for _, k := range m.footerKeys {
+		kw = max(kw, vis(k[0]))
+	}
+	for _, k := range m.footerKeys {
+		cw = max(cw, 2+kw+3+vis(k[1]))
+	}
+	per := max(1, rows-2)
+	cells := make([]string, per)
+	for i, k := range m.footerKeys {
+		r := i % per
+		cells[r] = pad(cells[r], (i/per)*(cw+2)) + "  " + st.chrome(pad(k[0], kw)) + "   " + k[1]
+	}
+	for i := 0; i < per; i++ {
+		f.put(5+i, cells[i])
+	}
+}
+
 // handle applies one key; it returns false when the app should exit.
 func (m *model) handle(ctx context.Context, k key) bool {
+	if k.name == "cpr" {
+		// the probe started at column 1: a narrow glyph leaves the cursor at 2
+		if m.probing && k.col > 2 {
+			m.st.g = glyphsNamed("ascii")
+		}
+		m.probing = false
+		return true
+	}
 	m.status = ""
 	if k.r == 0x03 || k.r == 0x04 { // raw mode delivers Ctrl-C and Ctrl-D as bytes
 		return false
+	}
+	m.probing = false // the terminal answers before anyone types
+	if m.prompt == nil && m.footerFolded && (k.r == '?' || m.keysOpen) {
+		// the overlay holds the keys: what it covers does not move under it
+		if k.r == '?' || k.name == "esc" {
+			m.keysOpen = !m.keysOpen
+		}
+		return true
 	}
 	if m.prompt != nil {
 		switch {
@@ -1305,6 +1377,9 @@ func (m *model) loop(ctx context.Context) error {
 		}
 	}()
 	keys := make(chan key, 16)
+	if t.out != nil {
+		m.startProbe(t.out)
+	}
 	go readKeys(m.uo.Stdin, keys)
 	m.refresh(ctx)
 	if m.uo.Run != "" {

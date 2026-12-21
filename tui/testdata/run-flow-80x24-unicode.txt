@@ -1,0 +1,24 @@
+run   d0feb66b   FAILED   task                       started 19:04   wall 15m00s
+  now   nothing running   failed at review-cycle 2/3 > review   next: resume
+────────────────────────────────────────────────────────────────────────────────
+FLOW                                                                   tab  STEP
+────────────────────────────────────────────────────────────────────────────────
+     implement     ok            3m00s
+  ╭─ ↺ review-cycle  @2 of 2, up to 3 ─────────────────────────────────────────╮
+  │   ▸ review     FAIL          3m00s                                         │
+  │     fix        not reached                                                 │
+  ╰─ until not evaluated yet ──────────────────────────────────────────────────╯
+     merge         not reached
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+review   FAIL   3m00s
+j/k move <-/-> review-cycle tab panes n problem h history c briefing p pause
+R resume   t/w/l views   f follow   q back

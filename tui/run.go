@@ -21,16 +21,27 @@ func renderRun(f *frame, st style, m *model) {
 	v := m.run
 	now := m.now()
 	state := runStateOf(v)
-	hdr := st.chrome("run") + "   " + st.ident(v.ID) + "   " + st.status(state) + "   " + v.Replay.Header.Workflow
+	// the header's parts show by width, each whole or left out
+	shown := v.ID
+	if w < layout.IDFull {
+		shown = runIDTail(shown) // the CLI still takes only the whole id or a name
+	}
+	hdr := st.chrome("run") + "   " + st.ident(shown) + "   " + st.status(state) + "   " + v.Replay.Header.Workflow
 	if n := v.Replay.Header.Name; n != "" {
 		hdr += "   (" + n + ")"
 	}
-	for _, k := range sortedKeys(v.Replay.Header.Params) {
-		hdr += "   " + k + "=" + v.Replay.Header.Params[k]
-	}
 	right := fmt.Sprintf("started %s   wall %s", v.Replay.Header.Started.Local().Format("15:04"), durText(int(wallOf(v.Replay, v.Live, now).Seconds())))
-	if room := w - vis(right) - 1; vis(hdr) > room { // params can outgrow the width; colour is dropped with the overflow
-		hdr = trunc(stripSGR(hdr), room)
+	if vis(hdr)+1+vis(right) > w {
+		right = "" // the clock goes before the run's own words
+	}
+	if w >= layout.Header.Params {
+		var ps []string
+		for _, k := range sortedKeys(v.Replay.Header.Params) {
+			ps = append(ps, k+"="+v.Replay.Header.Params[k])
+		}
+		if p := fitParts(ps, w-vis(hdr)-vis(right)-4, "   "); p != "" && !strings.HasPrefix(p, "+") {
+			hdr += "   " + p
+		}
 	}
 	f.put(0, pad(hdr, w-vis(right))+right)
 	strip := m.nowStrip(st)
@@ -39,24 +50,13 @@ func renderRun(f *frame, st style, m *model) {
 	}
 	f.put(1, strip)
 	f.put(2, st.rule(w))
-	leftW := w * 42 / 100
-	if leftW < 40 {
-		leftW = 40
+	share := layout.LeftShare[m.view]
+	if share == 0 {
+		share = layout.LeftShare["tree"]
 	}
-	if leftW > w-13 {
-		leftW = max(10, w-13) // a tiny terminal still gets both panes, however cramped
-	}
+	leftW := max(layout.LeftMin, w*share/100)
 	rightW := max(10, w-leftW-3)
 	bodyH := max(3, h-4)
-	var left []string
-	switch m.view {
-	case "flow":
-		left = flowPane(st, m, leftW, bodyH)
-	case "timeline":
-		left = timelinePane(st, m, leftW, bodyH)
-	default:
-		left = treePane(st, m, leftW, bodyH)
-	}
 	// The scroll offsets belong to one selected step; a new selection
 	// starts both panes at their natural place.
 	id := ""
@@ -69,9 +69,22 @@ func renderRun(f *frame, st style, m *model) {
 	m.scrolled = id
 	// STEP takes the larger share when the hooks wrote about the attempt;
 	// OUTPUT keeps a quarter
-	stepH := bodyH * 55 / 100
-	if r := m.selectedRow(); bodyH >= 24 && r != nil && r.kind == "step" && m.hasEvents(r.id) {
-		stepH = bodyH * 75 / 100
+	stepH := bodyH * layout.StepShare / 100
+	if r := m.selectedRow(); bodyH >= layout.StepGrowRows && r != nil && r.kind == "step" && m.hasEvents(r.id) {
+		stepH = bodyH * layout.StepShareEvents / 100
+	}
+	if w < layout.Tiers.TwoPanes {
+		m.onePane(f, st, w, h, stepH)
+		return
+	}
+	var left []string
+	switch m.view {
+	case "flow":
+		left = flowPane(st, m, leftW, bodyH)
+	case "timeline":
+		left = timelinePane(st, m, leftW, bodyH)
+	default:
+		left = treePane(st, m, leftW, bodyH)
 	}
 	rightCol := append(stepPane(st, m, rightW, stepH), outputPane(st, m, rightW, bodyH-stepH)...)
 	for i, row := range panes(st, [][]string{left, rightCol}, []int{leftW, rightW}, bodyH) {
@@ -91,28 +104,63 @@ func renderWorkflow(f *frame, st style, m *model) {
 	}
 	hdr := st.chrome("workflow") + "   " + st.ident(root) + "   " + st.dim("preview: the flow before any run")
 	path := displayPath(m.project.Path)
+	if room := w - vis(hdr) - 3; vis(path) > room {
+		path = tail(path, max(0, room)) // the path keeps its file name; the header's words stay whole
+		if room < 2 {
+			path = ""
+		}
+	}
 	f.put(0, pad(hdr, w-vis(path))+st.dim(path))
 	f.put(1, st.rule(w))
-	leftW := w * 60 / 100
-	if leftW < 40 {
-		leftW = 40
+	keys, equiv := m.workflowKeys(), "= faber validate --emit-ir, rendered"
+	list := func(w, h int) []string {
+		if m.view == "tree" {
+			return treePane(st, m, w, h)
+		}
+		return flowPane(st, m, w, h)
 	}
-	if leftW > w-13 {
-		leftW = max(10, w-13)
+	if w < layout.Tiers.TwoPanes {
+		// one pane, the focused one, as on the Run screen
+		foot, _ := footerLines(st, w, keys, equiv)
+		bodyH := max(3, h-2-len(foot))
+		name := map[bool]string{true: "STEPS", false: "FLOW"}[m.view == "tree"]
+		body := tabHint(st, padRows(list(w, bodyH), bodyH), 0, "DETAILS", w)
+		if m.pfocus {
+			title := st.focusTitle("DETAILS")
+			body = tabHint(st, padRows(append([]string{title, st.rule(w)}, m.paneWithCursor(st, previewPane(st, m, w), w)...), bodyH), 0, name, w)
+		}
+		for i, row := range body {
+			f.put(2+i, row)
+		}
+		putFooter(f, st, m, keys, equiv)
+		return
 	}
+	leftW := max(layout.LeftMin, w*layout.LeftShare["preview"]/100)
 	rightW := max(10, w-leftW-3)
 	bodyH := max(3, h-3)
-	var left []string
-	if m.view == "tree" {
-		left = treePane(st, m, leftW, bodyH)
-	} else {
-		left = flowPane(st, m, leftW, bodyH)
-	}
+	left := list(leftW, bodyH)
 	right := m.paneWithCursor(st, previewPane(st, m, rightW), rightW)
 	for i, row := range panes(st, [][]string{left, right}, []int{leftW, rightW}, bodyH) {
 		f.put(2+i, row)
 	}
-	putFooter(f, st, m, m.workflowKeys(), "= faber validate --emit-ir, rendered")
+	putFooter(f, st, m, keys, equiv)
+}
+
+// fitVerdict fits a block head's summary by whole parts; its last part is
+// the verdict (`13 MISSING`, `ok`), so the counts before it go first.
+func fitVerdict(summary string, n int) string {
+	parts := strings.Split(summary, "   ")
+	if vis(summary) <= n || len(parts) < 2 {
+		return fit(summary, n)
+	}
+	last := parts[len(parts)-1]
+	if vis(last) > n {
+		return ""
+	}
+	if lead := fitLead(parts[:len(parts)-1], n-vis(last)-3, "   "); lead != "" {
+		return lead + "   " + last
+	}
+	return last
 }
 
 // plural renders "1 attempt" / "2 attempts".
@@ -135,10 +183,20 @@ func plural(n int, word string) string {
 // values plain, so the eye reads a column of numbers rather than a
 // sentence.
 func historyBlock(st style, s Stats, where, hint string, w int) []string {
-	row := func(k, val string) string { return cols([]string{"  " + st.dim(k), val}, []int{12, w - 12}) }
+	row := func(k, val string) string {
+		return cols([]string{"  " + st.dim(k), val}, []int{layout.StepKeyW, w - layout.StepKeyW})
+	}
+	// whole parts only: the key's hint goes first, the footer names h too
+	head := plural(s.N, "attempt")
+	switch {
+	case vis(head+"   "+where+hint) <= w-layout.StepKeyW:
+		head += st.dim("   " + where + hint)
+	case vis(head+"   "+where) <= w-layout.StepKeyW:
+		head += st.dim("   " + where)
+	}
 	return []string{
 		"",
-		row("history", plural(s.N, "attempt")+st.dim("   "+where+hint)),
+		row("history", head),
 		row("  p50", durText(int(s.P50.Seconds()))),
 		row("  p90", durText(int(s.P90.Seconds()))),
 		row("  p99", durText(int(s.P99.Seconds()))),
@@ -233,6 +291,15 @@ func (m *model) lastLine(st style) string {
 }
 
 func (m *model) nowLine(st style) (string, bool) {
+	parts, ok := m.nowLineParts(st)
+	if !ok {
+		return "", false
+	}
+	return m.nowParts(parts), true
+}
+
+// nowLineParts are the now line's parts, the width not yet applied.
+func (m *model) nowLineParts(st style) ([]string, bool) {
 	v := m.run
 	wf := v.Replay.Header.Workflow
 	now := m.now()
@@ -241,27 +308,48 @@ func (m *model) nowLine(st style) (string, bool) {
 		if !v.Live || r.Step != target {
 			continue
 		}
-		line := "  now   " + st.ident(crumb(r.Step, wf, v.Bounds)) + "   " + st.status("running") + "  " + elapsedText(r.Since, now)
+		parts := []string{st.ident(crumb(r.Step, wf, v.Bounds)), st.status("running") + "  " + elapsedText(r.Since, now)}
 		if s, ok := v.Stats[leaf(r.Step)]; ok {
 			if now.Sub(r.Since) > 2*s.P50 {
-				line += "   " + st.status("slow") + st.dim("  usually "+durText(int(s.P50.Seconds())))
-			} else {
-				line += st.dim("   usually " + durText(int(s.P50.Seconds())))
+				parts = append(parts, st.status("slow"))
 			}
+			parts = append(parts, st.dim(usuallyWord+durText(int(s.P50.Seconds()))))
 		}
 		if len(v.Running) > 1 {
-			line += st.dim(fmt.Sprintf("   +%d more running", len(v.Running)-1))
+			parts = append(parts, st.dim(fmt.Sprintf("+%d more running", len(v.Running)-1)))
 		}
-		return line, true
+		return parts, true
 	}
 	if target != "" && !v.Live {
 		next := "resume"
 		if n := m.haltNext(target); n != "" {
-			next = trunc(sanitize(n), 60)
+			next = sanitize(n)
 		}
-		return "  now   " + st.dim("nothing running") + "   failed at " + st.ident(crumb(target, wf, v.Bounds)) + "   next: " + next, true
+		return []string{st.dim("nothing running"), "failed at " + st.ident(crumb(target, wf, v.Bounds)), "next: " + next}, true
 	}
-	return "", false
+	return nil, false
+}
+
+const usuallyWord = "usually "
+
+// nowParts is the now line at the width it is drawn at: its parts whole,
+// the later ones going first, the median only from the header's width.
+func (m *model) nowParts(parts []string) string {
+	const lead = "  now   "
+	n := 1 << 20
+	if m.termW > 0 {
+		n = m.termW - len(lead)
+	}
+	if m.termW > 0 && m.termW < layout.Header.Usually {
+		var kept []string
+		for _, p := range parts {
+			if !strings.HasPrefix(stripSGR(p), usuallyWord) {
+				kept = append(kept, p)
+			}
+		}
+		parts = kept
+	}
+	return lead + fitLead(parts, n, "   ")
 }
 
 func leaf(id string) string { return id[strings.LastIndex(id, "/")+1:] }
@@ -273,7 +361,17 @@ func treePane(st style, m *model, w, h int) []string {
 	if p := m.flowPath(); p != "" && m.preview { // a run's tree is the whole run, whatever level its flow shows
 		title += "   " + st.ident(tail(p, w-9))
 	}
-	out := []string{title, st.rule(w), st.dim(cols([]string{"", "step", "status", "duration", ""}, []int{2, 28, 13, 10, 1}))}
+	// narrowing gives up the notes, then the durations, then the names' tails
+	tc := layout.Tree
+	nameW, durW := tc.Name, tc.Duration
+	if tc.Lead+nameW+tc.Status+durW > w {
+		durW = 0
+	}
+	if tc.Lead+nameW+tc.Status > w {
+		nameW = max(tc.NameMin, w-tc.Lead-tc.Status)
+	}
+	noteW := w - tc.Lead - nameW - tc.Status - durW
+	out := []string{title, st.rule(w), st.dim(cols([]string{"", "step", "status", fit("duration", durW), ""}, []int{tc.Lead, nameW, tc.Status, durW, 1}))}
 	rows := m.rows
 	avail := h - len(out)
 	start := 0
@@ -283,7 +381,6 @@ func treePane(st style, m *model, w, h int) []string {
 	for i := start; i < len(rows) && i-start < avail; i++ {
 		r := rows[i]
 		name := strings.Repeat("  ", r.indent) + r.name
-		nameW := 28
 		statusCell := st.status(r.status)
 		if m.preview {
 			statusCell = ""
@@ -291,12 +388,12 @@ func treePane(st style, m *model, w, h int) []string {
 		var line string
 		switch r.kind {
 		case "loop", "iter", "item", "gen":
-			line = cols([]string{"", st.ident(trunc(name, nameW-1)), statusCell, r.dur, st.dim(r.note)}, []int{2, nameW, 13, 10, w - 53})
+			line = cols([]string{"", st.ident(trunc(name, nameW-1)), statusCell, fit(r.dur, durW), st.dim(fit(r.note, noteW))}, []int{tc.Lead, nameW, tc.Status, durW, max(0, noteW)})
 		default:
-			line = cols([]string{"", st.ident(trunc(name, nameW-1)), statusCell, r.dur, r.note}, []int{2, nameW, 13, 10, w - 53})
+			line = cols([]string{"", st.ident(trunc(name, nameW-1)), statusCell, fit(r.dur, durW), fit(r.note, noteW)}, []int{tc.Lead, nameW, tc.Status, durW, max(0, noteW)})
 		}
 		if i == m.sel {
-			line = st.rev(pad(stripSGR(line), w))
+			line = st.selectedRow(line)
 		}
 		out = append(out, line)
 	}
@@ -310,11 +407,14 @@ func treePane(st style, m *model, w, h int) []string {
 func stepPane(st style, m *model, w, h int) []string {
 	title := st.chrome("STEP")
 	if m.rfocus == "step" {
-		title = st.rev(" STEP ")
+		title = st.focusTitle("STEP")
 	}
 	out := []string{title, st.rule(w), ""}
 	r := m.selectedRow()
 	v := m.run
+	if side, ok := stepSide(st, m, w); ok {
+		return stepWindow(st, m, plain(append(out, side...)), w, h)
+	}
 	if r == nil || (r.kind != "step") {
 		if r != nil {
 			out = append(out, st.ident(crumb(r.id, v.Replay.Header.Workflow, v.Bounds)), "", st.dim("  select a step for its details"))
@@ -322,11 +422,40 @@ func stepPane(st style, m *model, w, h int) []string {
 		return stepWindow(st, m, plain(out), w, h)
 	}
 	wf := v.Replay.Header.Workflow
-	out = append(out, st.ident(crumb(r.id, wf, v.Bounds)))
-	kv := func(k, val string) { out = append(out, cols([]string{"  " + st.dim(k), val}, []int{12, w - 12})) }
+	kv := func(k, val string) { out = append(out, kvRow(st, k, val, w)) }
 	line, _ := m.lineOf(r.id)
-	kv("status", st.status(r.status))
 	rec, hasRec := v.Replay.LastByStep[r.id]
+	// the head: the step and how it went, then where it sits
+	head := st.chrome(leaf(r.id))
+	if r.status != "" {
+		head += "   " + st.status(r.status)
+	}
+	running := r.status == "running"
+	if line != nil && line.Duration != "" && !running {
+		head += "   " + fmtDur(line.Duration)
+		if s, ok := v.Stats[leaf(r.id)]; ok {
+			if d, err := time.ParseDuration(line.Duration); err == nil && s.P90 > 0 && d > s.P90 {
+				head += "  " + st.status("slow")
+			}
+		}
+	}
+	// while it runs, the record is an earlier execution's: the attempt is the running one
+	attempt := 0
+	if hasRec && !running {
+		attempt = rec.Result.Attempt
+	}
+	for _, run := range v.Running {
+		if run.Step == r.id {
+			attempt = run.Attempt
+		}
+	}
+	if attempt > 0 {
+		head += "   " + st.dim("attempt") + fmt.Sprintf(" %d", attempt)
+	}
+	out = append(out, head)
+	if c := crumb(r.id, wf, v.Bounds); strings.Contains(c, " > ") {
+		out = append(out, st.dim(c[:strings.LastIndex(c, " > ")]))
+	}
 	switch {
 	case r.status == "running":
 		kv("since", r.since.Local().Format("15:04:05")+"   "+elapsedText(r.since, m.now()))
@@ -335,49 +464,61 @@ func stepPane(st style, m *model, w, h int) []string {
 	case line != nil && line.Halt != nil:
 		kv("reason", line.Halt.Reason)
 	}
-	if hasRec && rec.Result.Attempt > 0 {
-		kv("attempt", fmt.Sprintf("%d", rec.Result.Attempt))
-	}
-	if line != nil && line.Duration != "" {
-		dur := fmtDur(line.Duration)
-		if s, ok := v.Stats[leaf(r.id)]; ok {
-			if d, err := time.ParseDuration(line.Duration); err == nil && s.P90 > 0 && d > s.P90 {
-				dur += "   " + st.status("slow") + st.dim("  past this step's p90")
-			}
+	// why it ran: its guard, its order, its loop's exit, each whole
+	var why []whyRow
+	if n, ir := v.nodeOf(r.id); n != nil {
+		if n.When != nil {
+			why = append(why, whyRow{"when", leafCEL(strings.TrimSpace(n.When.CEL)), whenOutcome(r.status)})
 		}
-		kv("duration", dur)
+		if after := orderedAfter(ir, n.ID); len(after) > 0 {
+			why = append(why, whyRow{"after", strings.Join(after, ", "), ""})
+		}
 	}
+	if m.view == "flow" {
+		if fi := m.pagedFrame(); fi >= 0 && m.frows[fi].guard != "" {
+			why = append(why, whyRow{"until", strings.TrimPrefix(m.frows[fi].guard, "until "), strings.TrimPrefix(untilOutcome(m, m.frows, fi), "until ")})
+		}
+	}
+	if len(why) > 0 {
+		out = append(out, "")
+		out = append(out, whyBlock(st, w, why)...)
+	}
+	// what it gave
+	var gave []string
 	if line != nil && len(line.Outputs) > 0 {
-		var parts []string
-		for _, k := range sortedKeys(line.Outputs) {
-			parts = append(parts, fmt.Sprintf("%s=%v", k, line.Outputs[k]))
-		}
-		kv("outputs", trunc(strings.Join(parts, "  "), w-12))
+		gave = append(gave, outputsBlock(st, w, line.Outputs)...)
 	}
 	if s, ok := v.subject(r.id); ok {
 		for _, f := range [][2]string{{"subject", s.ID}, {"title", s.Title}, {"summary", s.Summary}} {
 			if f[1] != "" {
-				kv(f[0], trunc(sanitize(f[1]), w-12))
+				gave = append(gave, wrapRow(st, f[0], sanitize(f[1]), w)...)
 			}
 		}
+	}
+	if len(gave) > 0 {
+		out = append(out, "")
+		out = append(out, gave...)
 	}
 	if s, ok := v.Stats[leaf(r.id)]; ok {
 		out = append(out, historyBlock(st, s, scopeText(v), "   h to switch", w)...)
 	} else {
-		out = append(out, "", cols([]string{"  " + st.dim("history"), st.dim("no ok attempt   " + scopeText(v) + "   h to switch")}, []int{12, w - 12}))
+		out = append(out, "", cols([]string{"  " + st.dim("history"), st.dim("no ok attempt   " + scopeText(v) + "   h to switch")}, []int{layout.StepKeyW, w - layout.StepKeyW}))
 	}
 	// the error, handoff and halt keep their room; the hooks' account of
 	// the attempt takes what is left, newest lines first to go
 	var tail []string
 	if line != nil && line.Error != nil {
-		tail = append(tail, "", st.chrome("error"), "  "+trunc(line.Error.Detail, w-2))
+		tail = append(tail, "", st.chrome("error"))
+		tail = append(tail, indentWrap(line.Error.Detail, w)...)
 		if line.Error.Handoff != "" {
-			tail = append(tail, "", st.chrome("handoff"), "  "+trunc(line.Error.Handoff, w-2))
+			tail = append(tail, "", st.chrome("handoff"))
+			tail = append(tail, indentWrap(line.Error.Handoff, w)...)
 			tail = append(tail, "", st.chrome("re-enter")+st.dim("   printed on q"), "  faber resume "+v.ID+" \\", "    --interactive "+r.id)
 		}
 	}
 	if line != nil && line.Halt != nil {
-		tail = append(tail, "", st.chrome("halt"), "  "+trunc(line.Halt.Detail, w-2))
+		tail = append(tail, "", st.chrome("halt"))
+		tail = append(tail, indentWrap(line.Halt.Detail, w)...)
 	}
 	avail := h - len(out) - len(tail)
 	if m.rfocus == "step" || m.soff > 0 {
@@ -507,7 +648,7 @@ func stepWindow(st style, m *model, rows []sline, w, h int) []string {
 	for i := m.soff; i < len(body) && i-m.soff < bh; i++ {
 		line := body[i].text
 		if m.rfocus == "step" && i == m.scur {
-			line = st.rev(pad(stripSGR(line), w))
+			line = st.selectedRow(line)
 		}
 		out = append(out, line)
 	}
@@ -667,9 +808,9 @@ func hooksBlock(st style, m *model, id string, avail, w int) []sline {
 	}
 	mark := func(open bool) string {
 		if open {
-			return st.dim("v")
+			return st.dim(st.gl().Open)
 		}
-		return st.dim(">")
+		return st.dim(st.gl().Closed)
 	}
 	var lines []sline
 	attempt := func(a hookAttempt, indent string) {
@@ -841,7 +982,7 @@ func outputPane(st style, m *model, w, h int) []string {
 	r := m.selectedRow()
 	title := st.chrome("OUTPUT")
 	if m.rfocus == "output" {
-		title = st.rev(" OUTPUT ")
+		title = st.focusTitle("OUTPUT")
 	}
 	out := []string{}
 	if r == nil || r.kind != "step" {
@@ -962,11 +1103,12 @@ func previewPane(st style, m *model, w int) []string {
 	wf := m.workflowInfo(v.ID)
 	var lines []pline
 	head := func(key, title, summary string) {
-		mark := ">"
+		mark := st.gl().Closed
 		if m.popen[key] {
-			mark = "v"
+			mark = st.gl().Open
 		}
-		lines = append(lines, pline{text: st.dim(mark) + " " + st.chrome(title) + "   " + summary, key: key})
+		lead := st.dim(mark) + " " + st.chrome(title)
+		lines = append(lines, pline{text: lead + "   " + fitVerdict(summary, w-vis(lead)-3), key: key})
 	}
 	body := func(key string, rows ...string) {
 		if m.popen[key] {
@@ -1078,7 +1220,14 @@ func previewPane(st style, m *model, w int) []string {
 			rows = append(rows, kv("lane", t.Lane))
 		}
 		if n.When != nil {
-			rows = append(rows, kv("when", trunc(leafCEL(n.When.CEL), w-16)))
+			// a guard wraps in its column: a cut one reads as another
+			for i, piece := range wordWrap(leafCEL(strings.TrimSpace(n.When.CEL)), w-16) {
+				k := "when"
+				if i > 0 {
+					k = ""
+				}
+				rows = append(rows, kv(k, piece))
+			}
 		}
 		if n.Retry > 0 {
 			rows = append(rows, kv("retry", fmt.Sprintf("%d", n.Retry)))
@@ -1114,11 +1263,12 @@ func previewPane(st style, m *model, w int) []string {
 			m.autoOpen("step.hooks")
 		}
 		sub := func(key, title, summary string, rows []string) {
-			mark := ">"
+			mark := st.gl().Closed
 			if m.popen[key] {
-				mark = "v"
+				mark = st.gl().Open
 			}
-			lines = append(lines, pline{text: "  " + st.dim(mark) + " " + st.dim(title) + "   " + summary, key: key})
+			lead := "  " + st.dim(mark) + " " + st.dim(title)
+			lines = append(lines, pline{text: lead + "   " + fitVerdict(summary, w-vis(lead)-3), key: key})
 			if m.popen[key] {
 				for _, row := range rows {
 					lines = append(lines, pline{text: row})
@@ -1135,11 +1285,11 @@ func previewPane(st style, m *model, w int) []string {
 			iorows = append(iorows, cols([]string{"      " + st.ident(name), st.dim("-> ") + t.Output[name].Type}, []int{18, w - 18}))
 		}
 		sub("step.io", "inputs/outputs", fmt.Sprintf("%s   %s", plural(len(n.Bindings), "input"), plural(len(t.Output), "output")), iorows)
-		agent := "skill " + t.Skill + "   model " + t.Model + "   effort " + t.Effort
+		agent := []string{"skill " + t.Skill, "model " + t.Model, "effort " + t.Effort}
 		if len(n.Tools) > 0 {
-			agent += "   tools " + strings.Join(n.Tools, " ")
+			agent = append(agent, "tools "+strings.Join(n.Tools, " "))
 		}
-		lines = append(lines, pline{text: kv("agent", trunc(agent, w-16))})
+		lines = append(lines, pline{text: kv("agent", fitParts(agent, w-16, "   "))})
 		if s, ok := v.Stats[leaf(r.id)]; ok {
 			sub("step.history", "history", plural(s.N, "attempt")+"   p50 "+durText(int(s.P50.Seconds()))+"   "+st.dim("all runs of "+v.ID), []string{
 				kv("  p50", durText(int(s.P50.Seconds()))), kv("  p90", durText(int(s.P90.Seconds()))), kv("  p99", durText(int(s.P99.Seconds()))),
@@ -1171,7 +1321,7 @@ func (m *model) paneWithCursor(st style, lines []string, w int) []string {
 	}
 	if m.psel < len(heads) {
 		i := heads[m.psel]
-		lines[i] = st.rev(pad(stripSGR(lines[i]), w))
+		lines[i] = st.selectedRow(lines[i])
 	}
 	return lines
 }

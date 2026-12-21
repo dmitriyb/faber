@@ -303,7 +303,7 @@ func TestStepAndOutputScroll(t *testing.T) {
 		m.render(221, 30)
 	}
 	frame := m.render(221, 30).plain()
-	if m.soff == 0 || m.scur != len(m.slines)-1 || !strings.Contains(frame, fmt.Sprintf(" STEP    %d above", m.soff)) {
+	if m.soff == 0 || m.scur != len(m.slines)-1 || !strings.Contains(frame, fmt.Sprintf("> STEP   %d above", m.soff)) {
 		t.Errorf("STEP did not scroll with its cursor: cursor %d of %d, soff %d\n%s", m.scur, len(m.slines), m.soff, frame)
 	}
 	m.handle(context.Background(), key{r: '\t'})
@@ -313,7 +313,7 @@ func TestStepAndOutputScroll(t *testing.T) {
 	m.handle(context.Background(), key{r: 'k'})
 	m.handle(context.Background(), key{r: 'k'})
 	frame = m.render(221, 51).plain()
-	if m.ooff != 2 || !strings.Contains(frame, " OUTPUT    attempt 1   output.log") || !strings.Contains(frame, "above") || !strings.Contains(frame, "line 58") || strings.Contains(frame, "line 60") {
+	if m.ooff != 2 || !strings.Contains(frame, "> OUTPUT   attempt 1   output.log") || !strings.Contains(frame, "above") || !strings.Contains(frame, "line 58") || strings.Contains(frame, "line 60") {
 		t.Errorf("OUTPUT did not scroll back two lines: ooff %d\n%s", m.ooff, frame)
 	}
 	m.handle(context.Background(), key{name: "esc"})

@@ -180,8 +180,21 @@ func TestGoldenScreens(t *testing.T) {
 	store, release := seedStore(t)
 	defer release()
 	m := testModel(t, store)
-	for _, size := range [][2]int{{221, 51}, {80, 24}} {
-		name := func(s string) string { return s + "-" + itoa(size[0]) + "x" + itoa(size[1]) + ".txt" }
+	// two panes, the first width under them (one pane with frames), and the
+	// guides tier; ascii at every size, unicode at the widths each tier opens
+	for _, c := range []struct {
+		w, h   int
+		glyphs string
+	}{{221, 51, "ascii"}, {100, 30, "ascii"}, {80, 24, "ascii"}, {60, 24, "ascii"}, {221, 51, "unicode"}, {80, 24, "unicode"}, {60, 24, "unicode"}} {
+		size := [2]int{c.w, c.h}
+		m.st.g = glyphsNamed(c.glyphs)
+		name := func(s string) string {
+			n := s + "-" + itoa(size[0]) + "x" + itoa(size[1])
+			if c.glyphs == "unicode" {
+				n += "-unicode"
+			}
+			return n + ".txt"
+		}
 		m.screen = "home"
 		m.runSel = 0
 		checkGolden(t, name("home"), m.render(size[0], size[1]).plain())
@@ -328,6 +341,15 @@ func TestColourIsAdditive(t *testing.T) {
 	if colored.plain() != plain {
 		t.Error("colour changed the text")
 	}
+	// unicode adds the plate's ends, which are blank without colour
+	m.st = style{g: glyphsNamed("unicode")}
+	uplain := m.render(120, 40).plain()
+	m.st = style{color: true, g: glyphsNamed("unicode")}
+	ucol := m.render(120, 40).plain()
+	if !strings.Contains(ucol, "▐") || strings.NewReplacer("▐", " ", "▌", " ").Replace(ucol) != uplain {
+		t.Error("colour changed the unicode text beyond the plate's ends")
+	}
+	m.st = style{color: true}
 	raw := strings.Join(colored.rows, "\n")
 	if !strings.Contains(raw, sgrRed+"FAIL") || !strings.Contains(raw, sgrChrome+"STEPS") || !strings.Contains(raw, sgrIdent) {
 		t.Error("expected role colours missing")
@@ -419,6 +441,18 @@ func TestWorkflowPreview(t *testing.T) {
 		t.Fatalf("enter did not open the task preview: screen %q preview %v run %v", m.screen, m.preview, m.run)
 	}
 	checkGolden(t, "workflow-flow-221x51.txt", m.render(221, 51).plain())
+	// under the two-pane width one pane, the list or the details, in both glyph sets
+	for _, g := range []string{"ascii", "unicode"} {
+		m.st.g = glyphsNamed(g)
+		suffix := map[string]string{"ascii": "", "unicode": "-unicode"}[g]
+		for _, size := range [][2]int{{100, 30}, {80, 24}, {60, 24}} {
+			checkGolden(t, "workflow-flow-"+itoa(size[0])+"x"+itoa(size[1])+suffix+".txt", m.render(size[0], size[1]).plain())
+		}
+		m.pfocus = true
+		checkGolden(t, "workflow-details-60x24"+suffix+".txt", m.render(60, 24).plain())
+		m.pfocus = false
+	}
+	m.st.g = nil
 	m.view = "tree"
 	checkGolden(t, "workflow-tree-221x51.txt", m.render(221, 51).plain())
 	var notes []string
@@ -632,7 +666,7 @@ func TestTimelineCursorAndLetters(t *testing.T) {
 	}
 	// at 12 columns the 3-minute implement shares a column with the review
 	// that starts right after it; the earlier letter must survive
-	narrow := m.render(34, 40).plain()
+	narrow := strings.Join(timelinePane(m.st, m, 21, 40), "\n")
 	if !strings.Contains(narrow, "implement") {
 		t.Fatalf("narrow frame:\n%s", narrow)
 	}

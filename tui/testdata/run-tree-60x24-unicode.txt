@@ -1,0 +1,24 @@
+run   d0feb66b   FAILED   task   started 19:04   wall 15m00s
+  now   nothing running
+────────────────────────────────────────────────────────────
+STEPS                                              tab  STEP
+────────────────────────────────────────────────────────────
+  step                        status       duration
+  implement                   ok           3m00s
+  review-cycle                FAIL
+    @1                        ok           9m00s
+    @2 I-1                    FAIL         3m00s
+    ▸ review                  FAIL         3m00s
+      fix                     not reached
+    @3                        not reached
+  merge                       not reached
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+review   FAIL   3m00s
+? keys   q back

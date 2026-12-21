@@ -717,6 +717,11 @@ func TestCLIWatchNeedsTerminal(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "tui module") {
 		t.Fatalf("watch without a UI: code %d: %s", code, stderr)
 	}
+	// a glyph set the view does not have is refused before anything opens
+	code, _, stderr = runCLI(t, Deps{UI: ui}, "watch", "--glyphs", "box")
+	if code != 2 || !strings.Contains(stderr, "--glyphs must be auto, unicode or ascii") || ui.called {
+		t.Fatalf("watch --glyphs box: code %d: %s", code, stderr)
+	}
 }
 
 // Verifies 67c77533453d: faber check shares run's entry — a missing
