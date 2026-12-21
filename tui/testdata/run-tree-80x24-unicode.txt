@@ -1,0 +1,24 @@
+run   d0feb66b   FAILED   task                       started 19:04   wall 15m00s
+  now   nothing running   failed at review-cycle 2/3 > review   next: resume
+────────────────────────────────────────────────────────────────────────────────
+STEPS                                                                  tab  STEP
+────────────────────────────────────────────────────────────────────────────────
+  step                        status       duration
+  implement                   ok           3m00s
+  review-cycle                FAIL                   2 of up to 3
+    @1                        ok           9m00s     review . fix
+    @2 I-1                    FAIL         3m00s
+    ▸ review                  FAIL         3m00s     agent-failed
+      fix                     not reached            after review
+    @3                        not reached            after review-cycle@2/review
+  merge                       not reached            after review-cycle@2/review
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+review   FAIL   3m00s
+j/k move -> open <- close tab panes n problem / filter h history c briefing
+p pause   R resume   t/w/l views   f follow   q back

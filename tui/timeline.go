@@ -136,19 +136,20 @@ func timelinePane(st style, m *model, w, h int) []string {
 			parent = m.tpath[len(m.tpath)-2]
 		}
 		p0, p1, _ := levelSpan(v, parent, now)
-		bar := make([]byte, bw)
+		g := st.gl()
+		bar := make([]string, bw)
 		for i := range bar {
-			bar[i] = '-'
+			bar[i] = g.Axis
 		}
 		if d := p1.Sub(p0).Seconds(); d > 0 {
 			a, b := int(t0.Sub(p0).Seconds()/d*float64(bw)), int(t1.Sub(p0).Seconds()/d*float64(bw))
 			for i := a; i <= b && i < bw; i++ {
 				if i >= 0 {
-					bar[i] = '='
+					bar[i] = g.Window
 				}
 			}
 		}
-		out = append(out, pad("  "+st.dim("in "+trunc(leaf(strings.TrimSuffix(parent, "/")), label-6)), label)+st.dim(string(bar)))
+		out = append(out, pad("  "+st.dim("in "+trunc(leaf(strings.TrimSuffix(parent, "/")), label-6)), label)+st.dim(strings.Join(bar, "")))
 	}
 	zoom := 1 << m.tzoom
 	total := bw * zoom // columns of this level at this zoom
@@ -188,9 +189,10 @@ func timelinePane(st style, m *model, w, h int) []string {
 		if col >= 60 {
 			lab = lab[:5]
 		}
-		for i := 0; i < len(lab) && k+i < bw; i++ {
-			axis[k+i] = lab[i]
+		if k+len(lab) > bw {
+			break // a time is whole or not drawn
 		}
+		copy(axis[k:], lab)
 	}
 	out = append(out, strings.Repeat(" ", label)+st.dim(string(axis)))
 	avail := h - len(out) - 2
@@ -204,13 +206,13 @@ func timelinePane(st style, m *model, w, h int) []string {
 	for ri := start; ri < len(rows) && ri-start < avail; ri++ {
 		r := rows[ri]
 		cells := make([]string, bw)
-		plain := make([]byte, bw)
+		plain := make([]string, bw)
 		for i := range cells {
 			cells[i] = " "
-			plain[i] = ' '
+			plain[i] = " "
 		}
 		for _, s := range r.spans {
-			ch := "#"
+			ch := st.gl().Bar
 			if r.deeper {
 				ch = "?"
 				if l := leaf(s.id); l != "" {
@@ -225,21 +227,21 @@ func timelinePane(st style, m *model, w, h int) []string {
 				if x < 0 || x >= bw {
 					continue
 				}
-				if plain[x] != ' ' {
+				if plain[x] != " " {
 					continue // first come, first drawn: a short step keeps its mark
 				}
-				plain[x] = ch[0]
+				plain[x] = ch
 				cells[x] = colorCell(st, ch, s.status)
 			}
 		}
 		mark := " "
 		if r.deeper {
-			mark = ">" // enterable
+			mark = st.gl().Closed // enterable
 		}
 		name := "  " + st.ident(trunc(r.name, label-5)) + " " + st.dim(mark)
 		line := pad(name, label) + strings.Join(cells, "")
 		if ri == m.tsel {
-			line = st.rev(pad("  > "+trunc(r.name, label-7)+" "+mark, label) + string(plain))
+			line = st.selected(line, 0)
 		}
 		out = append(out, line)
 	}
@@ -251,7 +253,11 @@ func timelinePane(st style, m *model, w, h int) []string {
 	if m.tsel < len(rows) && rows[m.tsel].deeper {
 		hint = "   enter drill in"
 	}
-	out = append(out, "", st.dim(fmt.Sprintf("  %s per column   letters: step initials, X failed, # one step   zoom x%d%s", unit, zoom, hint)))
+	legend := []string{unit + " per column", "letters: step initials, X failed, " + st.gl().Bar + " one step", fmt.Sprintf("zoom x%d", zoom)}
+	if hint != "" {
+		legend = append(legend, strings.TrimSpace(hint))
+	}
+	out = append(out, "", st.dim("  "+fitLead(legend, w-2, "   ")))
 	return out
 }
 

@@ -2,12 +2,12 @@ workflow   task   preview: the flow before any run                              
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 FLOW                                                                                                                                 | > PARAMS   2 params
 ------------------------------------------------------------------------------------------------------------------------------------ | > STRUCTURE   1 loop
-   > implement                                                                                                p50 3m00s  p90 3m00s   | v NEEDS   4 images   3 roles   4 templates   1 service   9 MISSING
-  +- review-cycle  x3  until review.verdict == "approved" -------------------------------------------------------------------------+ |   PREFLIGHT    status       detail
-  |     review                                                                                             p50 4m00s  p90 4m00s    | |   images       not checked  4 of 4
-  |     fix             if review.verdict == "changes"                                                     p50 5m00s  p90 5m00s    | |   keys         MISSING      3 of 3 roles
-  +--------------------------------------------------------------------------------------------------------------------------------^ |                   implementer         key file not found
-     merge           if review.verdict == "approved"                                                                                 |                   merger              key file not found
+   > implement     p50 3m00s  p90 3m00s                                                                                              | v NEEDS   4 images   3 roles   4 templates   1 service   9 MISSING
+  +- review-cycle  x3 -------------------------------------------------------------------------------------------------------------+ |   PREFLIGHT    status       detail
+  |     review     p50 4m00s  p90 4m00s                                                                                            | |   images       not checked  4 of 4
+  |     fix        p50 5m00s  p90 5m00s                                                                                            | |   keys         MISSING      3 of 3 roles
+  +--------------------------------------------------------------------------------------------------------------------------------+ |                   implementer         key file not found
+     merge                                                                                                                           |                   merger              key file not found
                                                                                                                                      |                   +1 more
                                                                                                                                      |   hooks        MISSING      5 slots in 3 templates
                                                                                                                                      |                   fix/context         ./hooks/fetch-change missing

@@ -4,7 +4,7 @@ PROJECT                                                            | RUNS   this
 ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------
                                                                    |
   workflow    params                                               |   run id                    name        workflow   state      started           wall       now
-  epic        group=<required>  repo=<required>                    |   20260915-180538-4fc8c4f3  unnamed     task       LIVE       2026-09-02 19:29  20m00s     review-cycle 1/1 > review   running
+  epic        group=<required>  repo=<required>                    | > 20260915-180538-4fc8c4f3  unnamed     task       LIVE       2026-09-02 19:29  20m00s     review-cycle 1/1 > review   running
   task        item=<required>  repo=<required>                     |
                                                                    |   20260902-170408-d0feb66b  unnamed     task       FAILED     2026-09-02 19:04  15m00s
   PREFLIGHT    status       detail                                 |
@@ -16,7 +16,8 @@ PROJECT                                                            | RUNS   this
                   +1 more                                          |
   hooks        MISSING      7 slots in 4 templates                 |
                   fix/context         ./hooks/fetch-change missing |
-                  implement/context   ./hooks/gather-context missi |
+                  implement/context   ./hooks/gather-context       |
+                                      missing                      |
                   +5 more                                          |
   credentials  MISSING      resolver missing, 1 service            |
                   resolver            ./hooks/get-token missing    |
@@ -41,9 +42,8 @@ PROJECT                                                            | RUNS   this
                                                                    |
                                                                    |
                                                                    |
-                                                                   |
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-SELECTED   20260915-180538-4fc8c4f3   task   started 2026-09-02 19:29   LIVE
+SELECTED   20260915-180538-4fc8c4f3   task   LIVE   started 2026-09-02 19:29
   now   review-cycle 1/3 > review   running  4m00s   usually 4m00s
   last  implement   ok
 

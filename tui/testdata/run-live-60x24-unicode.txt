@@ -1,0 +1,24 @@
+run   4fc8c4f3   LIVE   task     started 19:29   wall 20m00s
+  now   review-cycle 1/3 > review   running  4m00s
+────────────────────────────────────────────────────────────
+STEPS                                              tab  STEP
+────────────────────────────────────────────────────────────
+  step                        status       duration
+  implement                   ok           16m00s
+  review-cycle                running
+    @1                        running
+    ▸ review                  running      4m00s
+    @2..@3                    absent
+  merge                       absent
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────
+review   running
+? keys   q back

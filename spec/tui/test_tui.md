@@ -260,18 +260,18 @@ docker. The screens are rendered into frames and compared colour-stripped.
     of eight cycles whose eighth implement reported `done`: the flow opens
     on `cycles  @8 of 8, up to 45` with implement `ok`, review `not
     needed` and the nested `review-cycle` reading `not run`; `j`/`k`
-    never land on an edge; on implement the `cycles` caption is in
-    reverse video and the footer reads `<-/-> cycles`; left shows cycle 7
+    never land on an edge; on implement the `cycles` frame is drawn in the
+    accent colour, its caption plain, the `review-cycle` frame inside it in
+    the tertiary one, and the footer reads `<-/-> cycles`; left shows cycle 7
     (`@7 of 8`) with the cursor still on implement, whose review reads
     `ok` and whose `review-cycle` reads `@1 of 1, up to 5`; on review
-    STEP names `cycles 7/45 > review-cycle 1/5 > review`, the
-    `review-cycle` caption is the reversed one, and the footer has no
-    arrows (one round); left at `@1` and right at `@8` stay; paging turns
+    STEP's head reads `review   ok` over its parent `cycles 7/45 >
+    review-cycle 1/5`, and the footer has no arrows (one round); left at `@1` and right at `@8` stay; paging turns
     follow off, and `f` returns `cycles` to `@8`. A cycle with two review
     rounds shows round 2, and left on review round 1 with the cursor on
     review; paging `cycles` returns `review-cycle` to its latest. A loop
     whose body is only a loop (`until: "false"`) is a stop on its opening
-    edge, drawn with the selection bar, and left there pages it; its inner
+    edge, drawn with the plate, and left there pages it; its inner
     loop's edge is not a stop. A loop holding a generate with an instance
     in round 1 and none in round 2: left and right on the step after it
     keep the cursor on that step. The preview's edges read `x45` and the
@@ -292,14 +292,117 @@ docker. The screens are rendered into frames and compared colour-stripped.
     `running`, I-3 `absent`, under `FLOW   epic > tasks`, as the cells
     beneath the generate read them (`[I-1 running]  [I-2 running]  [I-3
     absent]`, no frame bar beside a generate in no frame), and turns follow
-    off; enter on I-1 shows task's flow with I-1's states under `FLOW
+    off; the titles are one column, I-2's status under I-1's; STEP on
+    I-1 reads `I-1   running   3m00s` over `tasks`, its title, workflow
+    `task`, its steps by state and `enter opens its flow`; enter on I-1
+    shows task's flow with I-1's states under `FLOW
     epic > tasks > I-1 (task)` (implement `ok`, `review-cycle  @2 of 2`),
     STEP reading the selected review with its subject, left on review
     showing round 1's review `ok`; a tick keeps the level and the cursor;
     `esc` from I-2's flow returns to the list with the cursor on I-2,
     backspace to the epic with the cursor on the generate; `f` from an
     instance returns to the top and follows; `esc` at the top leaves for
-    Home.
+    Home. Where the epic and the instance's workflow both have a `merge`
+    and only the instance's has a guard, the epic's reads `after     tasks`
+    and no guard, and the instance's always resolves in its own workflow,
+    reading its `when`, `held` and `after     work`. A generate inside an
+    instance resolves too: `epic/tasks[A]/inner[B]/b` is leaf's guarded
+    `b`.
+36. **The glyphs are data.** The embedded layout file parses, both sets
+    whole; a file with no ascii set, a two-cell corner, an empty rule
+    glyph, a two-glyph plate end, a share past 100, no preview share,
+    falling tiers, a zero STEP share, no footer rows, no STEP key column,
+    a Home tier under the floor, a tree name column under its minimum, a
+    Home share of 100 or broken JSON is refused. In unicode the
+    colour-stripped frame differs from the plain one only in the plate's
+    ends. `--glyphs unicode` and `ascii` are what they say; `auto` is
+    unicode with the probe on a UTF-8 locale read as the C library does
+    (`LC_ALL=C` over `LANG=en_US.UTF-8` is ascii; `LC_CTYPE` over `LANG`),
+    ascii on none; an unknown value is refused with exit 2 before anything
+    opens. The key reader decodes `ESC[12;3R` as a cursor report at
+    column 3 between keys; while probing, column 3 takes the view to
+    ascii and column 2 keeps unicode, and a report after the probe changes
+    nothing. Ctrl+Right (`ESC[1;5C`) and Ctrl+Del (`ESC[3;5~`) are no
+    report; a report after a keypress changes nothing; `--glyphs
+    unicode`/`ascii` reach the model without a probe, and only a probing
+    model writes `\r─ESC[6n`. The golden screens exist in both sets.
+37. **The selection is a plate.** A selected row in colour is the bright
+    black background from the pointer to its last character, `▐` before the
+    pointer and `▌` after the text in unicode, none in ascii, dim text on
+    it lifted to white, no reverse video; without colour the row is its
+    text with the pointer alone.
+38. **Widths.** At 100 columns the Run screen has two panes; at 99 one,
+    with frames, its title ending `tab  STEP` and the selected row's line
+    under it; `tab` draws STEP the whole width ending `tab  FLOW`; at 79
+    the flow's frames are left guides (`╭ ↺ cycles`, `╰ until held: loop
+    ended`) with no right corner and no line past the width; under 100 the
+    header shows the id's tail; a param too long for the header at 110
+    columns is left out whole while the others stay. In one pane STEP's
+    title ends `tab  OUTPUT` and OUTPUT's `tab  STEPS`; the tree at 40
+    columns keeps `not reached` whole and no line past the width. Below 40×16 (39×24, 80×15) the screen is
+    the one line `need 40x16, have WxH`; 40×16 draws. Goldens at 221×51,
+    100×30, 80×24 and 60×24. Home at 80 has both panes and no hint; at 45
+    the runs alone end `tab  PROJECT` and the header is the path alone,
+    whole; at 75 one pane still carries a hint; after `tab` at 79 the
+    project alone ends `tab  RUNS`, and in the drill-down it names no tab;
+    at 40 the clock gives way, the path keeps its
+    tail behind `~`, and a hint that does not fit is not drawn. The
+    Workflow screen of `task` at 100 columns has both panes; at 99 the
+    flow alone ends `tab  DETAILS`; `tab` at 60 draws `> DETAILS … tab
+    FLOW` with `v NEEDS … 9 MISSING` keeping its verdict; on the tree the
+    list ends `tab  DETAILS` and the details `tab  STEPS`; `fitVerdict`
+    gives up the counts before the verdict, then all but the verdict.
+    Goldens of the Workflow screen at 100×30, 80×24, 60×24 and its details
+    at 60×24, in both glyph sets. The
+    selected loop edge keeps its caption inside its corner at every width
+    from 20 to 40, shortening at some, and in colour its rule is as long
+    as without (the ends blanked, every line of the frame equal) at 221
+    and 90 columns. On the flow at 99 OUTPUT's title ends `tab  FLOW`, and
+    the selected row's line of cycle 5's review reads `attempt 3`.
+39. **`?` keys.** A footer that fits does not fold and `?` does nothing;
+    at 40 columns the Run footer is `? keys   q back`, `?` lists every key
+    with its word in one column under `KEYS   ? or esc closes`, and `esc`
+    closes it without leaving the run. At 40×16 every key is listed (in
+    columns); `q` under the overlay leaves nothing; a width whose footer
+    lists every key closes it.
+40. **The flow steers with values.** On cycle 5 of the executed epic the
+    rows read `done=false` on implement and `x3 verdict=approved` on the
+    thrice-attempted review, the inner loop's edge `until held: loop
+    ended` and the outer's `until did not hold: next @6`; no row carries
+    a condition. An epic whose review never approves ends `until never
+    held: exhausted`; prep's `done`, read by notes' `when` alone, is drawn
+    and an output nothing reads (`note`) is not. A live run's running
+    loops read `until not evaluated yet`, a loop whose until reads no step
+    no verdict, and its finished round `until held: loop ended`. Cycle 3
+    with its review loop on round 1 shows no status wider than `ok`, and
+    the durations stay in cycle 8's column. The durations sit in one column on cycles 8 and 3, past
+    the widest status of any iteration. The paged frame's corner is in the
+    accent colour and its caption is not. At 34, 33 and 22 cells the
+    caption reads `@8 of 8, up to 45`, `@8 of 8`, `@8`, its corner kept.
+41. **STEP in groups.** On the exhausted epic's fix: `fix   ok   1m00s
+    attempt 1` over `review-cycle 2/2`; the `when` and the long `until`
+    do not fit beside their outcomes, so `held` and `never held:
+    exhausted` sit under their conditions; `outputs   verdict   pushed`.
+    On cycle 3's second review the outcomes `held` and `held: loop ended`
+    share one column past the longer condition. `notes` reads `after
+    prep`, `merge` (after the loop) `after     review-cycle`, not the
+    loop's body. The review of cycle 8, skipped by its guard, reads `when
+    implement.done == false   did not hold`, and at 99 columns its
+    selected row's line carries the guard. At 80 columns STEP puts every
+    outcome under its condition and no line is cut or past the width. At
+    40 cells an output with a long name puts its value under the name,
+    every word kept, no line past the width; a checklist reason in a
+    column under `wrap_min` is left out, not wrapped. On a
+    loop's edge STEP reads its until and how the shown iteration ended.
+42. **Whole or nothing.** `fit` gives the text or nothing; `fitParts` the
+    parts that fit and `+k`; `fitLead` the leading parts; a line that fits
+    keeps its spacing, a longer one wraps at spaces and a word longer
+    than a line is split; a coloured string cut at three cells closes its
+    code in the head and reopens it in the tail.
+43. **Box text stays text.** A review whose verdict holds a newline and an
+    OSC sequence (`chan\nges\x1b]0;pwned\x07`) reaches no row of the
+    frame raw: the flow reads `verdict=chan?ges?]0;pwned?` and STEP
+    `verdict   chan?ges?]0;pwned?`.
 
 ## Edge cases
 

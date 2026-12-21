@@ -182,6 +182,7 @@ type UIOptions struct {
 	ConfigPath string
 	Run        string // run id or name to open on; "" opens Home
 	Color      bool
+	Glyphs     string // auto | unicode | ascii: the view's own glyphs
 	Stdin      io.Reader
 	Stdout     io.Writer
 	Stderr     io.Writer
@@ -295,7 +296,7 @@ func NewRootCmd(deps Deps) *cobra.Command {
 					color, _ := ColorEnabled("auto", cmd.ErrOrStderr())
 					configPath, _ := filepath.Abs("orchestrator.yaml")
 					return deps.UI.Run(cmd.Context(), UIOptions{
-						ConfigPath: configPath, Color: color,
+						ConfigPath: configPath, Color: color, Glyphs: "auto",
 						Stdin: os.Stdin, Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 					})
 				}

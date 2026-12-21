@@ -17,8 +17,9 @@ const (
 	sgrChrome = "\x1b[1;35m"
 	sgrIdent  = "\x1b[34m"
 	sgrDim    = "\x1b[90m"
-	sgrRev    = "\x1b[7m"
-	sgrSel    = "\x1b[7;34m" // the selection bar: reverse video in the identifier slot
+	sgrAccent = "\x1b[34m"  // the paged frame and the focused title: the identifier slot
+	sgrPlate  = "\x1b[100m" // the selection plate: the bright black background slot
+	sgrLift   = "\x1b[37m"  // tertiary text on the plate, which bright black would hide
 	sgrGreen  = "\x1b[32m"
 	sgrRed    = "\x1b[1;31m"
 	sgrCyan   = "\x1b[36m"
@@ -30,8 +31,8 @@ var sgrPattern = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // stripSGR removes colour codes — what the golden tests compare.
 func stripSGR(s string) string { return sgrPattern.ReplaceAllString(s, "") }
 
-// vis is a string's visible width in cells: ASCII only by construction, so
-// one rune is one cell; colour codes count zero.
+// vis counts one cell per rune: box text is sanitized ASCII and the
+// layout file refuses a glyph that is not one cell.
 func vis(s string) int { return utf8.RuneCountInString(stripSGR(s)) }
 
 func pad(s string, n int) string {
@@ -63,8 +64,19 @@ func trunc(s string, n int) string {
 	return string(r[:n-1]) + "~"
 }
 
-// style applies the role table, or nothing when colour is off.
-type style struct{ color bool }
+// style applies the role table, or nothing when colour is off, and
+// carries the glyph set (nil reads as ascii).
+type style struct {
+	color bool
+	g     *glyphSet
+}
+
+func (st style) gl() *glyphSet {
+	if st.g == nil {
+		return glyphsNamed("ascii")
+	}
+	return st.g
+}
 
 func (st style) wrap(code, s string) string {
 	if !st.color || s == "" {
@@ -75,7 +87,155 @@ func (st style) wrap(code, s string) string {
 func (st style) chrome(s string) string { return st.wrap(sgrChrome, s) }
 func (st style) ident(s string) string  { return st.wrap(sgrIdent, s) }
 func (st style) dim(s string) string    { return st.wrap(sgrDim, s) }
-func (st style) rev(s string) string    { return st.wrap(sgrSel, s) }
+func (st style) accent(s string) string { return st.wrap(sgrAccent, s) }
+
+// plate lifts dim text inside it, which bright black would hide; without
+// colour there is no plate and the pointer alone marks the row.
+func (st style) plate(s string) string {
+	if !st.color {
+		return s
+	}
+	s = strings.ReplaceAll(s, sgrDim, sgrLift)
+	s = strings.ReplaceAll(s, sgrReset, sgrReset+sgrPlate)
+	out := sgrPlate + s + sgrReset
+	if g := st.gl(); g.PlateR != "" {
+		out += st.wrap(sgrDim, g.PlateR)
+	}
+	return out
+}
+
+// plateEnd is the cell before a plate: its left end, or a space.
+func (st style) plateEnd() string {
+	if g := st.gl(); st.color && g.PlateL != "" {
+		return st.wrap(sgrDim, g.PlateL)
+	}
+	return " "
+}
+
+// selected puts the pointer at cell at and the plate from it to the row's
+// last character, never over the empty tail.
+func (st style) selected(line string, at int) string {
+	head, body := splitCells(line, at)
+	if at > 0 {
+		head, _ = splitCells(head, at-1)
+		head += st.plateEnd()
+	}
+	_, body = splitCells(body, 1)
+	body = trimCells(body)
+	return head + st.plate(st.gl().Ptr+body)
+}
+
+// selectedRow puts the pointer two cells before the row's text when its
+// indent has room, so the text itself never moves.
+func (st style) selectedRow(line string) string {
+	plain := stripSGR(line)
+	lead := len(plain) - len(strings.TrimLeft(plain, " "))
+	if lead >= 2 {
+		return st.selected(line, lead-2)
+	}
+	return st.plate(trimCells(line))
+}
+
+// focusTitle is a pane title with the focus: the pointer and the accent.
+func (st style) focusTitle(s string) string { return st.accent(st.gl().Ptr + " " + s) }
+
+// fit is s when it fits n cells, else nothing: a cell is whole or absent.
+func fit(s string, n int) string {
+	if vis(s) <= n {
+		return s
+	}
+	return ""
+}
+
+// fitParts joins the parts that fit n cells whole, in order, and counts
+// the rest as "+k" when that fits too.
+func fitParts(parts []string, n int, sep string) string {
+	out := ""
+	for i, p := range parts {
+		next := p
+		if out != "" {
+			next = out + sep + p
+		}
+		if vis(next) > n {
+			rest := fmt.Sprintf("+%d", len(parts)-i)
+			if out == "" {
+				return fit(rest, n)
+			}
+			if vis(out+sep+rest) <= n {
+				return out + sep + rest
+			}
+			return out
+		}
+		out = next
+	}
+	return out
+}
+
+// fitLead joins the leading parts that fit n cells whole and leaves the
+// rest out: for lines whose later parts only add to the first.
+func fitLead(parts []string, n int, sep string) string {
+	out := ""
+	for _, p := range parts {
+		next := p
+		if out != "" {
+			next = out + sep + p
+		}
+		if vis(next) > n {
+			break
+		}
+		out = next
+	}
+	return out
+}
+
+// splitCells cuts a coloured string at n visible cells; a code still open
+// at the cut is closed in the head and reopened in the tail.
+func splitCells(s string, n int) (string, string) {
+	var head strings.Builder
+	cells, active := 0, ""
+	i := 0
+	for i < len(s) {
+		if loc := sgrPattern.FindStringIndex(s[i:]); loc != nil && loc[0] == 0 {
+			code := s[i : i+loc[1]]
+			if cells >= n {
+				break
+			}
+			head.WriteString(code)
+			if code == sgrReset {
+				active = ""
+			} else {
+				active = code
+			}
+			i += loc[1]
+			continue
+		}
+		if cells >= n {
+			break
+		}
+		_, size := utf8.DecodeRuneInString(s[i:])
+		head.WriteString(s[i : i+size])
+		cells++
+		i += size
+	}
+	h := head.String()
+	for cells < n {
+		h += " "
+		cells++
+	}
+	tail := s[i:]
+	if active != "" {
+		h += sgrReset
+		tail = active + tail
+	}
+	return h, tail
+}
+
+// trimCells drops trailing spaces from a coloured string, codes kept.
+func trimCells(s string) string {
+	n := vis(strings.TrimRight(stripSGR(s), " "))
+	head, _ := splitCells(s, n) // the head closes a code still open at the cut
+	return head
+}
 
 // status colours a status word by meaning: the vocabulary of the report
 // and the progress stream, nothing invented here.
@@ -172,7 +332,7 @@ func (f *frame) plain() string {
 }
 
 // rule is a dim horizontal rule of n cells.
-func (st style) rule(n int) string { return st.dim(strings.Repeat("-", max(0, n))) }
+func (st style) rule(n int) string { return st.dim(strings.Repeat(st.gl().H, max(0, n))) }
 
 // cols lays fixed-width cells on one row, each cell padded to its width.
 // A plain cell is truncated to fit; a coloured cell (a status word, an
@@ -197,7 +357,7 @@ func cols(cells []string, widths []int) string {
 // panes joins columns of rows side by side with a dim separator.
 func panes(st style, columns [][]string, widths []int, h int) []string {
 	out := make([]string, h)
-	sep := " " + st.dim("|") + " "
+	sep := " " + st.dim(st.gl().V) + " "
 	for y := 0; y < h; y++ {
 		var sb strings.Builder
 		for c, col := range columns {

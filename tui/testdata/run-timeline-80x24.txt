@@ -1,24 +1,24 @@
-run   20260902-170408-d0feb66b   FAILED   task   it~ started 19:04   wall 15m00s
+run   d0feb66b   FAILED   task                       started 19:04   wall 15m00s
   now   nothing running   failed at review-cycle 2/3 > review   next: resume
 --------------------------------------------------------------------------------
-TIMELINE   review-cycle 2/3   +/- zoom   | STEP
----------------------------------------- | -------------------------------------
-  in task             ------------====   |
-                      19:16:08           | review-cycle 2/3 > review
-  > review            ################   |   status    FAIL
-                                         |   reason    agent-failed
-  11s per column   letters: step initial |   attempt   1
-                                         |   duration  3m00s
-                                         |   subject   I-1
-                                         |   title     graph: node editing
-                                         |   summary   modified by 2026-11-23-f~
-                                         | OUTPUT   attempt 1   output.log
-                                         | -------------------------------------
-                                         | prelude: fetch-pr #17 ok
-                                         | agent: claude --print ... started
-                                         | agent: exit 1
-                                         |
-                                         |
-                                         |
+TIMELINE   review-cycle 2/3   +/- zoom                                 tab  STEP
+--------------------------------------------------------------------------------
+  in task             --------------------------------------------============
+                      19:16:08        19:16:59        19:17:50        19:18:42
+> review              ########################################################
+
+  3s per column   letters: step initials, X failed, # one step   zoom x1
+
+
+
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+review   FAIL   3m00s
 j/k move -> in <- up +/- zoom tab panes n problem h history c briefing p pause
 R resume   t/w/l views   f follow   q back

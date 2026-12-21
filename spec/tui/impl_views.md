@@ -75,9 +75,9 @@ live and a running node sits under it (a dead run's unfinished start is
 absent).
 
 `frow.kind` is `open | close | step | gen | sub | items | inst`: a loop's frame
-edges, a step with `if …` (the author's guard with leaf names, shown
-whole) and `after …` (a `depends_on` in the same scope; edges out of a
-selector are the loop's plumbing and are never shown), a generate with its
+edges, a step (its guard and `depends_on` are not on the row; STEP reads
+them from the IR — `when` of the node, the ordering edges into it, an edge
+out of a selector being the loop's plumbing and never shown), a generate with its
 instances (an `items` row at the generate's depth, one `[id state]` cell
 per item, the state by `instanceRunning` as the tree's), a sub-workflow as a group row with its body one level in, and
 a generate's instance on the instance list. Every row carries `sid`, its
@@ -120,16 +120,33 @@ name longer than the line split, never cut.
 
 ```go
 renderHome(f, st, m); renderRun(f, st, m); renderWorkflow(f, st, m)
-projectPane / runsPane / footer                 // Home panes; runs fold to id/state/now under 100 columns
+projectPane / runsPane / footer                 // Home panes; runs fold to id/state/now under 100 columns, the id its tail under the header's id width
 checklistLines(st, classes, w, budget)          // the header, a line per class, up to budget problem rows each, "+k more"; budget 2, or 1 under 30 rows
 drillPane(st, m, w, h)                          // PREFLIGHT > <class>: every item with its fix, cursor pfSel, window
-nowStrip / treePane / stepPane / outputPane     // Run; stepH = 55% of the body; a header wider than the row is cut; STEP and OUTPUT drop soff / ooff rows from their top (the tail keeps ooff lines back) and say how many lie above
+nowStrip / treePane / stepPane / outputPane     // Run; STEP's share from the layout file; STEP and OUTPUT drop soff / ooff rows from their top (the tail keeps ooff lines back) and say how many lie above
 flowPane / timelinePane                         // the other two views; each owns its cursor
+onePane / selectedStrip                         // under the two-pane width: the focused pane the whole width, the list with its selected row's line; guides and the floor are the flow's and render's
+decisive(ir) map[sid][]field                    // the outputs a when or a selector's exhaustion reads: steps["<id>"].<field>, ids at iteration 1
+untilOutcome(m, open)                           // a shown iteration's end: a later one ran (did not hold), the rollup's Exhausted, ok (held), else not evaluated yet
+whyBlock / outputsBlock / stepSide              // STEP's tables, and STEP for a loop edge, a generate, an instance
+renderWorkflow under two_panes                  // one pane: the list (tab  DETAILS) or the blocks under DETAILS, pfocus choosing; fitVerdict keeps a head's last part
+nodeOf(id) (*Node, *IR)                         // the run's IR, or for <gen>[<item>]/<rest> the generate's Gen.Workflow target, the rest resolved there again (a generate inside an instance)
+orderedAfter(ir, id)                            // depends_on as written: an ordering edge's source folded to its segment at id's level, an iteration's chain to the next dropped
+fit(s, n) / fitParts(parts, n, sep) / fitLead   // whole or nothing; fitParts counts what it leaves "+k", fitLead drops the tail; names alone go through trunc's ~
+wordWrap(s, n) / wrapRow / indentWrap           // a long value wraps in its column, a word longer than a line split, never cut
+nowLineParts / nowParts                         // the now line's parts, fitted at draw time: Home computes them on refresh, draws them at its width
+footerLines / putKeys                           // the legend; past layout.FooterRows rows it is "? keys   q <word>", ? drawing every key over the body, in columns, until ? or esc
 ```
 
+The cursor's plate is `style.plate(text)`: the bright black background
+under the row's own text, `sgrReset` inside re-opening it, tertiary text
+lifted to white, the glyph set's ends around it (none in ASCII); without
+colour it is the text unchanged, the pointer marking the row.
+
 Box-derived text (output tails) passes `sanitize`: printable ASCII only,
-tab as four spaces, anything else `?` — the renderer counts one cell per
-byte.
+tab as four spaces, anything else `?` — so a box can never write a glyph of
+uncertain width; the view's own glyphs come from the glyph set, one cell
+each, and the renderer counts one cell per rune.
 
 ## Actions (app.go)
 
@@ -148,8 +165,12 @@ the terminal bracket closes; opening another run clears it.
 ```go
 type frame struct{ w, h int; rows []string }; put(y, s); bytes(); plain()
 fitRow(s, w)                                    // cut by visible width, codes balanced
-type style struct{ color bool }                 // chrome/ident/dim/rev/status/rule
+type style struct{ color bool; g *glyphSet }   // chrome/ident/dim/accent/plate/status/rule; g nil reads as ascii
+type glyphSet struct{ H, V, TL, TR, BL, BR, Loop, Ptr, Closed, Open, PlateL, PlateR, Bar, Axis, Window string }
+layout                                          // layout.json, go:embed: glyph sets, tiers, shares, header parts by width
+glyphsFor(mode, getenv) (*glyphSet, probe bool)  // --glyphs: ascii | unicode | auto (unicode on a UTF-8 locale, probe set)
+startProbe(w) / probeGlyph                      // written once the terminal opens when probing: "\r─\x1b[6n"; the report arrives as key{name: "cpr", col}, col > 2 taking ascii, any other key ending the probe
 cols(cells, widths); panes(st, columns, widths, h)
 openTerminal(in, out, fallback) *terminal       // raw + alt screen + hidden cursor; size(); close()
-readKeys(r, out chan<- key)                     // runes, CSI arrows/page keys, enter; a lone esc followed by a key yields both
+readKeys(r, out chan<- key)                     // runes, CSI arrows/page keys, cursor position reports, enter; a lone esc followed by a key yields both
 ```

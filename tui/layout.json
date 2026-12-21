@@ -1,0 +1,39 @@
+{
+  "glyphs": {
+    "unicode": {
+      "h": "─", "v": "│", "tl": "╭", "tr": "╮", "bl": "╰", "br": "╯",
+      "loop": "↺", "ptr": "▸", "closed": "▸", "open": "▾",
+      "plate_l": "▐", "plate_r": "▌",
+      "bar": "█", "axis": "─", "window": "═"
+    },
+    "ascii": {
+      "h": "-", "v": "|", "tl": "+", "tr": "+", "bl": "+", "br": "+",
+      "loop": "", "ptr": ">", "closed": ">", "open": "v",
+      "plate_l": "", "plate_r": "",
+      "bar": "#", "axis": "-", "window": "="
+    }
+  },
+  "tiers": {
+    "two_panes": 100,
+    "frames": 80,
+    "floor_w": 40,
+    "floor_h": 16,
+    "home_two_panes": 80
+  },
+  "left_share": {"flow": 50, "tree": 42, "timeline": 42, "preview": 60},
+  "left_min": 40,
+  "tree": {"lead": 2, "name": 28, "name_min": 8, "status": 13, "duration": 10},
+  "home": {"share": 30, "min": 36, "max": 66},
+  "step_share": 55,
+  "step_share_events": 75,
+  "step_grow_rows": 24,
+  "footer_rows": 2,
+  "id_full": 100,
+  "step_key_w": 12,
+  "flow_dur_w": 7,
+  "wrap_min": 12,
+  "header": {
+    "params": 100,
+    "usually": 100
+  }
+}

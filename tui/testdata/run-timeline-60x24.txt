@@ -1,0 +1,24 @@
+run   d0feb66b   FAILED   task   started 19:04   wall 15m00s
+  now   nothing running
+------------------------------------------------------------
+TIMELINE   review-cycle 2/3   +/- zoom             tab  STEP
+------------------------------------------------------------
+  in task             ----------------------------========
+                      19:16:08        19:17:28
+> review              ####################################
+
+  5s per column
+
+
+
+
+
+
+
+
+
+
+------------------------------------------------------------
+review   FAIL   3m00s
+j/k move -> in <- up +/- zoom tab panes n problem h history
+c briefing p pause R resume t/w/l views f follow q back

@@ -1,0 +1,24 @@
+run   4fc8c4f3   LIVE   task                         started 19:29   wall 20m00s
+  now   review-cycle 1/3 > review   running  4m00s
+────────────────────────────────────────────────────────────────────────────────
+STEPS                                                                  tab  STEP
+────────────────────────────────────────────────────────────────────────────────
+  step                        status       duration
+  implement                   ok           16m00s
+  review-cycle                running                0 of up to 3
+    @1                        running
+    ▸ review                  running      4m00s
+    @2..@3                    absent
+  merge                       absent
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+review   running
+j/k move -> open <- close tab panes n problem / filter h history c briefing
+p pause   R resume   t/w/l views   f follow   q back

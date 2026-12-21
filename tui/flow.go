@@ -465,9 +465,8 @@ func lineByID(r *pipeline.RunReport, id string) (*pipeline.StepLine, bool) {
 	return nil, false
 }
 
-// flowPane renders the flow rows: frames in the tertiary colour, names in
-// the identifier colour, facts in fixed columns, the status column by
-// meaning, the selected row as the selection bar.
+// flowPane renders the flow rows; the columns are measured over every
+// iteration, so paging a loop never moves them.
 func flowPane(st style, m *model, w, h int) []string {
 	title := st.chrome("FLOW")
 	if p := m.flowPath(); p != "" {
@@ -483,111 +482,319 @@ func flowPane(st style, m *model, w, h int) []string {
 	if m.fsel >= avail {
 		start = m.fsel - avail + 1
 	}
-	nameW := 16
-	statusX := w - 22
-	guardW := statusX - 2 - 3 - nameW - 16 // facts fit before the status column, with room for "after x"
-	if guardW < 20 {
-		guardW = 20
+	g := st.gl()
+	preview := m.preview || m.run == nil
+	guides := m.termW > 0 && m.termW < layout.Tiers.Frames
+	lead, ind, rind := 2, 3, 3 // the margin, a level's cells on the left and on the right
+	if guides {
+		lead, ind, rind = 0, 2, 0
 	}
-	if guardW > 48 {
-		guardW = 48
+	maxDepth := 0
+	for _, r := range rows {
+		maxDepth = max(maxDepth, r.depth)
+	}
+	// the columns are as wide as what the pane shows; the status column
+	// over every iteration, so paging never moves the durations
+	nameW, statusW := 8, m.flowStatusW(rows)
+	for _, r := range rows {
+		if r.kind == "step" || r.kind == "gen" || r.kind == "inst" || r.kind == "sub" {
+			nameW = max(nameW, vis(r.name)+2)
+		}
+	}
+	// instance titles are one column: every title whole, or the column left out
+	titleW := 0
+	for _, r := range rows {
+		if r.kind == "inst" || r.kind == "sub" {
+			titleW = max(titleW, vis(r.guard))
+		}
+	}
+	durW := layout.FlowDurW
+	if preview {
+		statusW, durW = 0, 21 // "p50 1m00s  p90 1m00s"
+	}
+	// a narrow pane gives up the durations first, then the names' tails
+	room := (w - 1 - maxDepth*rind) - 1 - (lead + maxDepth*ind + 3)
+	showDur := room-nameW >= statusW+durW || preview
+	if !showDur {
+		durW = 0
+	}
+	nameW = max(6, min(nameW, room-statusW-durW))
+	col := lead + maxDepth*ind + 3 + nameW // the state column, one for the pane however deep the row
+	var dec map[string][]string
+	if !preview && m.run.IR != nil {
+		dec = decisive(m.run.IR)
 	}
 	paged := m.pagedFrame()
+	pclose := -1
+	if paged >= 0 {
+		pclose = closeOf(rows, paged)
+	}
+	inPaged := func(i, d int) bool { return paged >= 0 && i > paged && i < pclose && d == rows[paged].depth }
+	bar := func(i, d int) string {
+		if inPaged(i, d) {
+			return st.accent(g.V)
+		}
+		return st.dim(g.V)
+	}
+	edge := func(i int, s string) string {
+		if paged >= 0 && (i == paged || i == pclose) {
+			return st.accent(s)
+		}
+		return st.dim(s)
+	}
 	for i := start; i < len(rows) && i-start < avail; i++ {
 		r := rows[i]
-		right := w - 1 - r.depth*3
-		left := "  "
+		right := w - 1 - r.depth*rind
+		left := strings.Repeat(" ", lead)
 		for d := 0; d < r.depth; d++ {
-			left += st.dim("|") + "  "
+			left += bar(i, d) + strings.Repeat(" ", ind-1)
 		}
 		var line string
 		switch r.kind {
 		case "open":
-			capText := r.cap
-			if i == paged {
-				capText = st.rev(capText) // what the arrows page
+			mark := ""
+			if g.Loop != "" {
+				mark = g.Loop + " "
 			}
-			corner := "+- "
+			// the corner stays: the caption gives up its tail, a whole part at a time
+			corner := g.TL + g.H + " "
+			if guides {
+				corner = g.TL + " "
+			}
+			capRoom := right - vis(left) - vis(corner) - vis(mark) - vis(r.name) - 2 - 3
 			if i == m.fsel {
-				corner = ">- " // the pointer a step's bar has, for a terminal without colour
+				capRoom -= 2
 			}
-			head := st.dim(corner) + st.ident(r.name) + "  " + capText
-			if r.guard != "" {
-				head += "  " + st.dim(r.guard)
+			caption := ""
+			for _, c := range []string{r.cap, strings.Split(r.cap, ",")[0], strings.Split(r.cap, " of ")[0]} {
+				if vis(c) <= capRoom {
+					caption = c
+					break
+				}
 			}
-			fill := right - vis(left) - vis(head) - 1
-			if fill < 1 {
-				fill = 1
+			label := st.dim(mark) + st.ident(r.name)
+			if caption != "" {
+				label += "  " + caption
 			}
-			line = left + head + " " + st.dim(strings.Repeat("-", fill)+"+")
 			if i == m.fsel {
-				line = st.rev(pad(stripSGR(line), right))
+				label = st.plate(g.Ptr + " " + label)
+			}
+			gap := " "
+			if i == m.fsel {
+				gap = st.plateEnd()
+			}
+			line = left + edge(i, strings.TrimSuffix(corner, " ")) + gap + label
+			if !guides {
+				sep := " " // a plate's right end takes the cell of the space before the rule
+				if i == m.fsel && st.color && g.PlateR != "" {
+					sep = ""
+				}
+				fill := max(1, right-vis(line)-len(sep))
+				line += sep + edge(i, strings.Repeat(g.H, fill)+g.TR)
 			}
 		case "close":
-			fill := right - vis(left) - 1
-			if fill < 1 {
-				fill = 1
-			}
-			line = left + st.dim("+"+strings.Repeat("-", fill)+"^")
-		case "items":
-			cells := strings.Join(r.cells, "  ")
-			line = left + "      " + st.dim(trunc(cells, right-vis(left)-7)) // under the generate's name, inside its frames only
-		default:
-			name := st.ident(pad(trunc(r.name, nameW-2), nameW))
-			if r.kind == "gen" {
-				name = st.ident(pad(trunc(r.name, nameW-2), nameW))
-			}
-			facts := ""
-			if r.guard != "" {
-				facts += st.dim(pad(trunc(r.guard, guardW-2), guardW))
-			} else {
-				facts += strings.Repeat(" ", guardW)
-			}
-			if r.after != "" {
-				facts += st.dim(r.after)
-			}
-			if r.cap != "" {
-				facts += st.dim(r.cap)
-			}
-			// facts never run into the status column: cut to the room left
-			factsW := statusX - r.depth*3 - vis(left) - 3 - nameW - 1
-			if factsW > 0 && vis(facts) > factsW {
-				facts = st.dim(trunc(stripSGR(facts), factsW))
-			}
-			line = left + "   " + name + facts
-			if r.status != "" {
-				line = pad(line, statusX-r.depth*3) + st.status(pad(r.status, 9)) + r.dur
-			} else if r.dur != "" {
-				line = pad(line, statusX-r.depth*3) + st.dim(r.dur) // a preview's history
-			}
-			if i == m.fsel {
-				bar := pad(stripSGR(left)+" > "+stripSGR(name)+stripSGR(facts), right-1)
-				if r.status != "" {
-					bar = pad(stripSGR(left)+" > "+stripSGR(name)+stripSGR(facts), statusX-r.depth*3) + pad(r.status, 9) + r.dur
-					bar = pad(bar, right-1)
-				} else if r.dur != "" {
-					bar = pad(pad(stripSGR(left)+" > "+stripSGR(name)+stripSGR(facts), statusX-r.depth*3)+r.dur, right-1)
+			verdict := ""
+			if !preview {
+				if fi := openOf(rows, i); fi >= 0 {
+					verdict = untilOutcome(m, rows, fi)
 				}
-				line = st.rev(bar)
+			}
+			if guides {
+				line = left + edge(i, g.BL)
+				if verdict != "" && vis(line)+1+vis(verdict) <= w {
+					line += " " + st.dim(verdict)
+				}
+				break
+			}
+			fill := right - vis(left) - 1
+			if verdict == "" || fill < vis(verdict)+4 {
+				line = left + edge(i, g.BL+strings.Repeat(g.H, max(1, fill))+g.BR)
+			} else {
+				line = left + edge(i, g.BL+g.H) + " " + st.dim(verdict) + " " + edge(i, strings.Repeat(g.H, fill-vis(verdict)-3)+g.BR)
+			}
+		case "items":
+			line = left + "      " + st.dim(fitParts(r.cells, right-vis(left)-7, "  ")) // under the generate's name, inside its frames only
+		default:
+			sel := i == m.fsel
+			name := st.ident(pad(trunc(r.name, nameW-1), nameW))
+			if sel {
+				line = left + " " + g.Ptr + " " + name
+			} else {
+				line = left + "   " + name
+			}
+			at := col
+			if (r.kind == "inst" || r.kind == "sub") && titleW > 0 && vis(line)+titleW+2+statusW+durW < right {
+				line += st.dim(pad(r.guard, titleW)) + "  "
+				at = max(at, vis(line))
+			}
+			switch {
+			case r.status != "":
+				line = pad(line, at) + st.status(pad(r.status, statusW))
+				if showDur {
+					line += pad(r.dur, durW)
+				}
+			case r.dur != "":
+				line = pad(line, at) + st.dim(pad(r.dur, durW)) // a preview's history
+			}
+			// the values that steer the run, each whole or not drawn
+			if r.kind == "step" && !preview {
+				var vals []string
+				if n := lastAttempt(m.run.Replay, r.id); n > 1 {
+					vals = append(vals, fmt.Sprintf("x%d", n))
+				}
+				if ln, ok := m.lineOf(r.id); ok {
+					for _, k := range dec[iterationOne(r.id)] {
+						if val, ok := ln.Outputs[k]; ok {
+							vals = append(vals, k+"="+sanitize(fmt.Sprintf("%v", val)))
+						}
+					}
+				}
+				if len(vals) > 0 {
+					at := max(col+statusW+durW, vis(strings.TrimRight(stripSGR(line), " "))+2)
+					if f := fitParts(vals, right-1-at, " "); f != "" && !strings.HasPrefix(f, "+") {
+						line = pad(line, at) + st.dim(f)
+					}
+				}
+			}
+			if sel {
+				head, body := splitCells(line, vis(left))
+				line = head + st.plateEnd() + st.plate(trimCells(strings.TrimPrefix(body, " ")))
 			}
 		}
-		// right frame edges for the enclosing frames
-		if r.kind != "open" && r.kind != "close" {
-			for d := r.depth; d > 0; d-- {
-				edge := w - 1 - (d-1)*3
-				if vis(line) < edge {
-					line = pad(line, edge) + st.dim("|")
-				}
-			}
-		} else {
-			for d := r.depth; d > 0; d-- {
-				edge := w - 1 - (d-1)*3
-				if vis(line) < edge {
-					line = pad(line, edge) + st.dim("|")
-				}
+		for d := r.depth; d > 0 && !guides; d-- {
+			x := w - 1 - (d-1)*3
+			if vis(line) < x {
+				line = pad(line, x) + bar(i, d-1)
 			}
 		}
 		out = append(out, line)
 	}
 	return out
+}
+
+// closeOf is the closing edge of the frame opened at row i.
+func closeOf(rows []frow, i int) int {
+	for j := i + 1; j < len(rows); j++ {
+		if rows[j].kind == "close" && rows[j].depth == rows[i].depth && rows[j].id == rows[i].id {
+			return j
+		}
+	}
+	return len(rows)
+}
+
+// openOf is the opening edge of the frame closed at row i.
+func openOf(rows []frow, i int) int {
+	for j := i - 1; j >= 0; j-- {
+		if rows[j].kind == "open" && rows[j].depth == rows[i].depth && rows[j].id == rows[i].id {
+			return j
+		}
+	}
+	return -1
+}
+
+var stepField = regexp.MustCompile(`steps\["([^"]+)"\]\.([A-Za-z_][A-Za-z0-9_]*)`)
+
+var iterSeg = regexp.MustCompile(`@[0-9]+`)
+
+// iterationOne is an id read in the structure: every iteration as the first.
+func iterationOne(id string) string { return iterSeg.ReplaceAllString(id, "@1") }
+
+// decisive lists the outputs a when or a loop's until reads, per step:
+// the only values that explain why the run went the way it did.
+func decisive(ir *config.IR) map[string][]string {
+	out := map[string][]string{}
+	seen := map[string]bool{}
+	for _, n := range nodesOf(ir) {
+		var cels []string
+		if n.When != nil {
+			cels = append(cels, n.When.CEL)
+		}
+		if n.Sel != nil && n.Sel.Exhausted != nil {
+			cels = append(cels, n.Sel.Exhausted.CEL)
+		}
+		for _, cel := range cels {
+			for _, mm := range stepField.FindAllStringSubmatch(cel, -1) {
+				id := iterationOne(mm[1])
+				if !seen[id+"."+mm[2]] {
+					seen[id+"."+mm[2]] = true
+					out[id] = append(out[id], mm[2])
+				}
+			}
+		}
+	}
+	return out
+}
+
+// untilOutcome derives how the shown iteration ended: the journal records
+// no until evaluation, only whether a later iteration ran.
+func untilOutcome(m *model, rows []frow, fi int) string {
+	f := rows[fi]
+	if f.guard == "" || m.run == nil || f.iters == 0 {
+		return ""
+	}
+	if f.iter < f.iters {
+		return fmt.Sprintf("until did not hold: next @%d", f.iter+1)
+	}
+	if l := findLoop(m.run.Report.Loops, f.id); l != nil {
+		switch {
+		case l.Exhausted:
+			return "until never held: exhausted"
+		case l.Status == pipeline.StateOK && !m.loopRunning(f.id):
+			return "until held: loop ended"
+		}
+	}
+	return "until not evaluated yet"
+}
+
+// loopRunning is whether a node under the loop is in a box of a live run.
+func (m *model) loopRunning(loop string) bool {
+	if m.run == nil || !m.run.Live {
+		return false
+	}
+	for _, r := range m.run.Running {
+		if strings.HasPrefix(r.Step, loop+"@") {
+			return true
+		}
+	}
+	return false
+}
+
+func findLoop(ls []pipeline.LoopRollup, id string) *pipeline.LoopRollup {
+	for i := range ls {
+		if ls[i].Loop == id {
+			return &ls[i]
+		}
+		for _, it := range ls[i].Iterations {
+			if l := findLoop(it.Loops, id); l != nil {
+				return l
+			}
+		}
+	}
+	return nil
+}
+
+// flowStatusW is the status column's width: the widest state any row on
+// screen takes in any iteration, so paging never moves the columns.
+func (m *model) flowStatusW(rows []frow) int {
+	w := 0
+	sids := map[string]bool{}
+	for _, r := range rows {
+		if r.status != "" {
+			w = max(w, vis(r.status))
+		}
+		if r.kind == "step" || r.kind == "gen" {
+			sids[iterationOne(r.id)] = true
+		}
+	}
+	if m.run != nil && m.run.Report != nil {
+		for _, ln := range m.run.Report.Steps {
+			if sids[iterationOne(ln.ID)] && ln.Status != pipeline.StateAbsent {
+				w = max(w, vis(statusWord(ln.Status)))
+			}
+		}
+		if m.run.Live && len(m.run.Running) > 0 {
+			w = max(w, vis("running"))
+		}
+	}
+	return max(w, 2) + 3
 }

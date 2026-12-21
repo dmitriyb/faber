@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -224,8 +225,18 @@ func flowPicksAnIteration(t *testing.T, m *model) {
 	if !strings.Contains(frame.plain(), "<-/-> cycles") {
 		t.Errorf("on implement the footer does not name cycles:\n%s", frame.plain())
 	}
-	if raw := strings.Join(frame.rows, "\n"); !strings.Contains(raw, sgrSel+"@8 of 8, up to 45"+sgrReset) || strings.Contains(raw, sgrSel+"not run") {
-		t.Errorf("on implement the cycles caption, and only it, is reversed")
+	// the paged frame is the accent, its caption plain; the frame inside it keeps the tertiary colour
+	for _, l := range frame.rows {
+		switch {
+		case strings.Contains(l, "cycles") && strings.Contains(l, "@8 of 8"):
+			if !strings.Contains(l, sgrAccent+"+-") || strings.Contains(l, sgrAccent+"@8") {
+				t.Errorf("on implement the cycles edge is not the accent, or its caption is: %q", l)
+			}
+		case strings.Contains(l, "review-cycle") && strings.Contains(l, "not run"):
+			if strings.Contains(l, sgrAccent+"+-") || !strings.Contains(l, sgrDim+"+-") {
+				t.Errorf("on implement the review-cycle edge took the accent: %q", l)
+			}
+		}
 	}
 	m.follow = true
 	m.handle(context.Background(), key{name: "left"})
@@ -244,7 +255,7 @@ func flowPicksAnIteration(t *testing.T, m *model) {
 	}
 	m.handle(context.Background(), key{r: 'j'})
 	at("epic/cycles@7/review-cycle@1/review")
-	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "cycles 7/45 > review-cycle 1/5 > review") || strings.Contains(frame, "<-/->") {
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "| review   ok") || !regexp.MustCompile(`(?m)\| cycles 7/45 > review-cycle 1/5 *$`).MatchString(frame) || strings.Contains(frame, "<-/->") {
 		t.Errorf("on cycle 7's review: its crumb, and no arrows for a one-round loop:\n%s", frame)
 	}
 	m.handle(context.Background(), key{name: "left"})
@@ -305,8 +316,8 @@ func previewFlowSkipsEdges(t *testing.T, m *model) {
 		t.Errorf("preview edge %q, want x45", f.cap)
 	}
 	m.st = style{color: true}
-	if raw := strings.Join(m.render(221, 51).rows, "\n"); strings.Contains(raw, sgrSel+"x45") {
-		t.Errorf("the preview reverses a caption it cannot page")
+	if raw := strings.Join(m.render(221, 51).rows, "\n"); strings.Contains(raw, sgrAccent+"+-") || strings.Contains(raw, sgrAccent+"|") {
+		t.Errorf("the preview marks a frame it cannot page")
 	}
 	m.st = style{}
 	for i := 0; i < 12; i++ {
@@ -603,12 +614,12 @@ func TestFlowStopsOnALoopWithNothingOfItsOwn(t *testing.T) {
 		t.Fatalf("k from review: on %+v, want the rounds edge", m.frows[m.fsel])
 	}
 	m.st = style{color: true}
-	if raw := strings.Join(m.render(221, 51).rows, "\n"); !strings.Contains(raw, sgrSel+"  >- rounds  @2 of 2, up to 3") {
-		t.Errorf("the rounds edge under the cursor lacks the selection bar")
+	if raw := strings.Join(m.render(221, 51).rows, "\n"); !strings.Contains(raw, sgrPlate+"> "+sgrIdent+"rounds") {
+		t.Errorf("the rounds edge under the cursor lacks the plate")
 	}
 	m.st = style{}
 	frame := m.render(221, 51).plain()
-	for _, want := range []string{">- rounds  @2 of 2, up to 3", "<-/-> rounds"} {
+	for _, want := range []string{"+- > rounds  @2 of 2, up to 3", "<-/-> rounds"} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("on the rounds edge the frame lacks %q:\n%s", want, frame)
 		}

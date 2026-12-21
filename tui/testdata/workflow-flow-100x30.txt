@@ -1,0 +1,30 @@
+workflow   task   preview: the flow before any run                 ../config/testdata/reference.yaml
+----------------------------------------------------------------------------------------------------
+FLOW                                                         | > PARAMS   2 params
+------------------------------------------------------------ | > STRUCTURE   1 loop
+   > implement     p50 3m00s  p90 3m00s                      | v NEEDS   4 images   9 MISSING
+  +- review-cycle  x3 -------------------------------------+ |   PREFLIGHT    status       detail
+  |     review     p50 4m00s  p90 4m00s                    | |   images       not checked  4 of 4
+  |     fix        p50 5m00s  p90 5m00s                    | |   keys         MISSING
+  +--------------------------------------------------------+ |     implementer key file not found
+     merge                                                   |     merger      key file not found
+                                                             |     +1 more
+                                                             |   hooks        MISSING
+                                                             |     fix/context ./hooks/fetch-change
+                                                             |                 missing
+                                                             |     implement/~ ./hooks/gather-contex
+                                                             |                 t missing
+                                                             |     +3 more
+                                                             |   credentials  MISSING
+                                                             |     resolver    ./hooks/get-token
+                                                             |                 missing
+                                                             |
+                                                             | v STEP   identity implementer
+                                                             |     template    implement
+                                                             |     identity    implementer   MISSING
+                                                             |   v hooks   3 of 4 set   3 MISSING
+                                                             |       context     ./hooks/gather-cont
+                                                             |       prelude     ./hooks/claim-item
+                                                             |       postlude    none
+                                                             |       on_failure  ./hooks/release-ite
+j/k move   enter open/close   tab/-> details   t/w views   r run this workflow   q back
