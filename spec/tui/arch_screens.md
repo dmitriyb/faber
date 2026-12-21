@@ -166,20 +166,37 @@ over OUTPUT, and the footer.
   `+- name  x5  until …  ---+` opening it, its body indented inside, and
   `+-----^` closing it — the `^` is the repeat. A generate is a line
   naming its source, target and bound, with its instances side by side
-  beneath it on a run. No edges are drawn: faber workflows are sequences
+  beneath it on a run, indented inside the frames the generate is in and
+  no deeper; an instance reads `running` while any of its nodes is in a
+  box of a live run, as the tree and the instance list read it. No edges are drawn: faber workflows are sequences
   with guards and loops, and the only true fan-out is a generate. On a run
   each frame's body carries the journal's state for one iteration, the
   latest until another is picked: its opening edge reads `@3 of 8, up to
   45` (the shown iteration, how many have an executed or started node,
   the cap), `not run` when none has; the status column holds the state,
-  `running` on the live step. The cursor rests on steps and on a run's
-  opening edges, never on a closing edge; on an opening edge left and
-  right show the previous or next iteration. A nested frame picks within
-  the outer frame's shown iteration, and picking another outer iteration
-  returns the frames inside it to their latest. Picking turns follow off;
-  `f` turns it on and returns every frame to its latest. The same rows
-  draw the workflow preview with `x5` for the cap, no status column, and
-  a cursor that skips every edge.
+  `running` on the live step. The cursor rests on steps and generates;
+  left and right page the nearest frame around the selected row (on
+  `implement` in `cycles`, `cycles`; on `review` in `review-cycle`,
+  `review-cycle` within the shown `cycles` iteration), the cursor staying
+  on the same row of the structure and STEP reading it in the iteration
+  now shown. That frame's caption is in reverse video and the footer
+  names it when it has more than one iteration; a row in no frame has no
+  arrows. A frame whose body holds no step and no generate of its own,
+  only frames, is paged from its opening edge: the cursor rests there,
+  with the selection bar; no other edge is a stop. A nested frame pages
+  within the outer frame's shown iteration, and paging the outer one
+  returns the frames inside it to their latest. Paging turns follow off;
+  `f` turns it on and returns every frame to its latest. `enter` on a
+  generate replaces the rows with its instances, one per item (id, title,
+  status, duration, `running` while any of its nodes is in a box), and
+  `enter` on an instance with its workflow's flow carrying that
+  instance's state, paged the same way; the FLOW title carries the path
+  (`FLOW   epic > tasks > I-3 (task)`), `esc` and backspace go up a level
+  with the cursor back where it was (left pages, so it does not go up
+  here), the levels are re-derived from the run at every tick, opening
+  one turns follow off and `f` returns to the top. The same rows draw the
+  workflow preview with `x5` for the cap, no status column, and a cursor
+  that skips every edge.
 - **timeline**: one level at a time, drilled down by id prefix. At the
   top, one row per outermost iteration (`review-cycle@2`) or top-level
   step; a group's bar is the executed attempts' step initials (`X` for a
@@ -264,7 +281,7 @@ toggles follow (selection on the newest running step, else the first
 problem — one step, the one the now strip names, mapped into whichever
 view is shown; on the timeline the level follows too, down the chain of
 groups to the step's own row, and leaving a level or entering a group
-turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up; on the flow, left and right on a loop's opening edge show the previous or next iteration), `h` switches the history scope, `c` switches OUTPUT between the log and the briefing (from the list or the focused pane), `t`/`w`/`l` switch tree, workflow, timeline,
+turns follow off), `enter` opens or closes an iteration (on the timeline: `enter`/right drills into a group, left/`esc` comes up; on the flow, left and right page the loop around the selected row, `enter` opens a generate to its instances and an instance to its flow, `esc` comes up), `h` switches the history scope, `c` switches OUTPUT between the log and the briefing (from the list or the focused pane), `t`/`w`/`l` switch tree, workflow, timeline,
 `q` returns to Home — and, with a failed step selected, remembers its
 re-enter command (or the run's resume command) to print on stdout when the
 view exits. The footer is per view and lists every key the view answers

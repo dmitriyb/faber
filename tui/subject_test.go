@@ -195,3 +195,129 @@ func TestOutputShowsTheBriefing(t *testing.T) {
 		t.Fatalf("a step without a briefing:\n%s", frame)
 	}
 }
+
+// Verifies 1d5d7c4db2fe (test_tui scenario 35): on a run, enter opens a
+// generate to its instances and an instance to its flow, under a path.
+func TestFlowOpensAGenerateOnARun(t *testing.T) {
+	store, id, release := seedEpic(t)
+	defer release()
+	m := testModel(t, store)
+	m.openRun(id)
+	m.view = "flow"
+	m.rebuildRows()
+	gen := flowRow(t, m, "gen", "epic/tasks")
+	m.fsel = gen
+	frame0 := m.render(221, 51).plain()
+	if !strings.Contains(frame0, "enter open") {
+		t.Errorf("the footer on a generate with items lacks enter:\n%s", frame0)
+	}
+	cells := ""
+	for _, l := range strings.Split(frame0, "\n") {
+		if strings.Contains(l, "[I-1 ") && cells == "" {
+			cells = l
+		}
+	}
+	before, after, _ := strings.Cut(cells, "[I-1 running]  [I-2 running]  [I-3 absent]")
+	if after == "" || strings.TrimSpace(before) != "" || strings.HasPrefix(strings.TrimSpace(after), "| |") {
+		t.Errorf("the cells read the instances as the tree does, with no frame bar beside a generate in no frame: %q", cells)
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	var got []string
+	for _, f := range m.frows {
+		got = append(got, f.kind+":"+f.name+":"+f.guard+":"+f.status)
+	}
+	if want := "inst:I-1:graph: node editing:running inst:I-2:cli: flags:running inst:I-3::absent"; strings.Join(got, " ") != want {
+		t.Errorf("instances %q, want %q", strings.Join(got, " "), want)
+	}
+	if d := m.frows[0].dur; d != "3m00s" {
+		t.Errorf("I-1's duration %q, want 3m00s", d)
+	}
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "| tasks[I-1]") || !strings.Contains(frame, "select a step for its details") {
+		t.Errorf("STEP does not read the selected instance as a group:\n%s", frame)
+	}
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "FLOW   epic > tasks   ") || !strings.Contains(frame, "esc up") || m.follow {
+		t.Errorf("the instance list's path, footer or follow (%v):\n%s", m.follow, frame)
+	}
+
+	m.handle(context.Background(), key{name: "enter"})
+	review := flowRow(t, m, "step", "epic/tasks[I-1]/review-cycle@2/review")
+	if f := m.frows[flowRow(t, m, "step", "epic/tasks[I-1]/implement")]; f.status != "ok" {
+		t.Errorf("I-1 implement %q, want ok", f.status)
+	}
+	if f := m.frows[flowRow(t, m, "open", "epic/tasks[I-1]/review-cycle")]; !strings.HasPrefix(f.cap, "@2 of 2,") {
+		t.Errorf("I-1 review-cycle %q, want @2 of 2", f.cap)
+	}
+	m.fsel = review
+	frame := m.render(221, 51).plain()
+	for _, want := range []string{"FLOW   epic > tasks > I-1 (task)", "<-/-> review-cycle", "subject   T-1"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("I-1's flow lacks %q:\n%s", want, frame)
+		}
+	}
+	m.view = "tree"
+	if frame := m.render(221, 51).plain(); strings.Contains(frame, "STEPS   epic >") {
+		t.Errorf("the run's tree names the flow's level:\n%s", frame)
+	}
+	m.view = "flow"
+	m.handle(context.Background(), key{name: "left"})
+	if f := m.frows[m.fsel]; f.id != "epic/tasks[I-1]/review-cycle@1/review" || f.status != "ok" {
+		t.Errorf("left on I-1's review: on %s %s, want round 1's review ok", f.id, f.status)
+	}
+	m.refresh(context.Background())
+	if len(m.rdrill) != 2 || m.frows[m.fsel].id != "epic/tasks[I-1]/review-cycle@1/review" {
+		t.Errorf("a tick left the level: %d levels, on %s", len(m.rdrill), m.frows[m.fsel].id)
+	}
+
+	m.handle(context.Background(), key{name: "esc"})
+	m.handle(context.Background(), key{r: 'j'})
+	m.handle(context.Background(), key{name: "enter"})
+	m.handle(context.Background(), key{name: "esc"})
+	if f := m.frows[m.fsel]; f.kind != "inst" || f.name != "I-2" {
+		t.Errorf("esc from I-2's flow: on %+v, want I-2 in the list", f)
+	}
+	m.rdrill[0].fsel = 0 // rows above the generate came or went while the list was open
+	m.handle(context.Background(), key{r: 0x7f})
+	if len(m.rdrill) != 0 || m.fsel != gen {
+		t.Errorf("backspace from the list: %d levels, cursor %d, want the epic on the generate", len(m.rdrill), m.fsel)
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	m.handle(context.Background(), key{name: "enter"})
+	m.handle(context.Background(), key{r: 'f'})
+	if len(m.rdrill) != 0 || !m.follow {
+		t.Errorf("f from an instance: %d levels, follow %v, want the top following", len(m.rdrill), m.follow)
+	}
+	m.handle(context.Background(), key{name: "esc"})
+	if m.screen != "home" {
+		t.Errorf("esc at the top stays on %s", m.screen)
+	}
+
+	// a level belongs to the run it was opened on
+	m.openRun(id)
+	m.view = "flow"
+	m.fsel = gen
+	m.handle(context.Background(), key{name: "enter"})
+	m.filter = "I-1"
+	m.handle(context.Background(), key{name: "esc"})
+	if len(m.rdrill) != 0 || m.filter != "I-1" {
+		t.Errorf("esc on an open level: %d levels, filter %q, want the level closed first", len(m.rdrill), m.filter)
+	}
+	m.filter = ""
+	m.handle(context.Background(), key{name: "enter"})
+	m.openRun(id)
+	if len(m.rdrill) != 0 || m.flowPath() != "" {
+		t.Errorf("opening a run kept the levels of the last: %v", m.rdrill)
+	}
+
+	// a dead run's instance with a leftover start is not running
+	release()
+	m.refresh(context.Background())
+	m.openRun(id)
+	m.view = "flow"
+	m.fsel = gen
+	m.handle(context.Background(), key{name: "enter"})
+	for _, f := range m.frows {
+		if f.status == "running" {
+			t.Errorf("%s reads running on a run that is not live", f.name)
+		}
+	}
+}

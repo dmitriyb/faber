@@ -16,9 +16,12 @@ import (
 // frame edge, a generate node, or one of its instances. depth is the
 // frame nesting.
 type frow struct {
-	kind   string // "step" | "open" | "close" | "gen" | "items"
+	kind   string // "step" | "open" | "close" | "gen" | "items" | "sub" | "inst"
 	depth  int
-	id     string // node id (step), loop prefix (open/close), generate id
+	id     string // node id (step), loop prefix (open/close), generate id, instance scope (inst)
+	sid    string // the id in the structure: iteration 1's, the same in every iteration
+	frame  int    // index of the nearest open row around this one, -1 for none
+	stop   bool   // the cursor may rest here
 	name   string
 	guard  string // "if …" (steps), "until …" (loops)
 	after  string // "after x" ordering dependency
@@ -44,7 +47,12 @@ func flowRows(v *RunView, preview bool, now time.Time, pick map[string]int) []fr
 	if v.IR == nil {
 		return nil
 	}
-	ir := v.IR
+	return flowRowsAt(v, v.IR, v.IR.Workflow+"/", preview, now, pick)
+}
+
+// flowRowsAt is flowRows over ir with the state read under prefix: an
+// instance's flow is its target IR over the instance's scope.
+func flowRowsAt(v *RunView, ir *config.IR, prefix string, preview bool, now time.Time, pick map[string]int) []frow {
 	wf := ir.Workflow
 	loops := map[string]loopInfo{}
 	for loop, cap := range config.LoopBounds(ir) {
@@ -212,27 +220,27 @@ func flowRows(v *RunView, preview bool, now time.Time, pick map[string]int) []fr
 				if li.until != "" {
 					until = "until " + li.until
 				}
-				out = append(out, frow{kind: "open", depth: depth, id: stateLoop, name: leaf(it.id), cap: capText, guard: until, iter: iter, iters: ran})
+				out = append(out, frow{kind: "open", depth: depth, id: stateLoop, sid: it.id, name: leaf(it.id), cap: capText, guard: until, iter: iter, iters: ran})
 				body(it.id+"@1/", stateLoop+"@"+strconv.Itoa(iter)+"/", depth+1)
-				out = append(out, frow{kind: "close", depth: depth, id: stateLoop})
+				out = append(out, frow{kind: "close", depth: depth, id: stateLoop, sid: it.id})
 				continue
 			}
 			n := nodes[it.id]
 			stateID := stateScope + strings.TrimPrefix(n.ID, scope)
 			if n.Kind == config.KindGenerate && n.Gen != nil {
-				r := frow{kind: "gen", depth: depth, id: stateID, name: leaf(n.ID), guard: "generate over " + n.Gen.Source + " -> " + n.Gen.Workflow, target: n.Gen.Workflow}
+				r := frow{kind: "gen", depth: depth, id: stateID, sid: n.ID, name: leaf(n.ID), guard: "generate over " + n.Gen.Source + " -> " + n.Gen.Workflow, target: n.Gen.Workflow}
 				if n.Gen.MaxParallel > 0 {
 					r.cap = fmt.Sprintf("x%d at once", n.Gen.MaxParallel)
 				}
 				r.status, r.dur, _ = stateOf(stateID)
 				out = append(out, r)
 				if !preview {
-					out = append(out, itemsRow(v, stateID, depth+1)...)
+					out = append(out, itemsRow(v, stateID, depth)...)
 				}
 				continue
 			}
 			if n.Kind == config.KindSubWorkflow && n.Sub != nil {
-				r := frow{kind: "sub", depth: depth, id: stateID, name: leaf(n.ID), guard: "workflow " + n.Sub.Workflow}
+				r := frow{kind: "sub", depth: depth, id: stateID, sid: n.ID, name: leaf(n.ID), guard: "workflow " + n.Sub.Workflow}
 				if n.When != nil {
 					if g := guardCEL(n.When.CEL); g != "" {
 						r.guard = "if " + g + "  " + r.guard
@@ -246,7 +254,7 @@ func flowRows(v *RunView, preview bool, now time.Time, pick map[string]int) []fr
 				body(n.ID+"/", stateID+"/", depth+1)
 				continue
 			}
-			r := frow{kind: "step", depth: depth, id: stateID, name: leaf(n.ID)}
+			r := frow{kind: "step", depth: depth, id: stateID, sid: n.ID, name: leaf(n.ID)}
 			if n.When != nil {
 				if g := guardCEL(n.When.CEL); g != "" {
 					r.guard = "if " + g
@@ -264,7 +272,68 @@ func flowRows(v *RunView, preview bool, now time.Time, pick map[string]int) []fr
 			out = append(out, r)
 		}
 	}
-	body(wf+"/", wf+"/", 0)
+	body(wf+"/", prefix, 0)
+	return framed(out, preview)
+}
+
+// A sub-workflow does not repeat, so it is no frame; an opening edge is a
+// stop only on a run, and only when no step or generate pages its frame.
+func framed(rows []frow, preview bool) []frow {
+	var open []int // the open rows enclosing the walk, innermost last
+	for i := range rows {
+		rows[i].frame = -1
+		if rows[i].kind == "close" && len(open) > 0 {
+			open = open[:len(open)-1]
+		}
+		if len(open) > 0 {
+			rows[i].frame = open[len(open)-1]
+		}
+		if rows[i].kind == "open" {
+			rows[i].frame = i
+			open = append(open, i)
+		}
+	}
+	owned := map[int]bool{}
+	for i := range rows {
+		switch rows[i].kind {
+		case "step", "gen", "inst":
+			rows[i].stop = true
+			owned[rows[i].frame] = true
+		}
+	}
+	for i := range rows {
+		if rows[i].kind == "open" && !preview && !owned[i] {
+			rows[i].stop = true
+		}
+	}
+	return rows
+}
+
+// instanceState is an instance's word wherever it is drawn: the rollup
+// counts only results, so a node in its box makes it running.
+func instanceState(v *RunView, gen string, it pipeline.GenItem) string {
+	scope := gen + "[" + it.ID + "]/"
+	for _, run := range v.Running {
+		if v.Live && strings.HasPrefix(run.Step, scope) {
+			return "running"
+		}
+	}
+	return statusWord(it.Status)
+}
+
+// instanceRows lists a generate's instances, one row per item.
+func instanceRows(v *RunView, gen string) []frow {
+	var out []frow
+	for _, g := range v.Report.Generate {
+		if g.Node != gen {
+			continue
+		}
+		for _, it := range g.Items {
+			scope := gen + "[" + it.ID + "]/"
+			r := frow{kind: "inst", id: scope, sid: it.ID, name: it.ID, guard: sanitize(it.Title), status: instanceState(v, gen, it), dur: fmtDur(it.Duration), frame: -1, stop: true}
+			out = append(out, r)
+		}
+	}
 	return out
 }
 
@@ -343,7 +412,7 @@ func itemsRow(v *RunView, gen string, depth int) []frow {
 		}
 		var cells []string
 		for _, it := range g.Items {
-			cells = append(cells, "["+it.ID+" "+statusWord(it.Status)+"]")
+			cells = append(cells, "["+it.ID+" "+instanceState(v, gen, it)+"]")
 		}
 		if len(cells) == 0 {
 			return nil
@@ -423,6 +492,7 @@ func flowPane(st style, m *model, w, h int) []string {
 	if guardW > 48 {
 		guardW = 48
 	}
+	paged := m.pagedFrame()
 	for i := start; i < len(rows) && i-start < avail; i++ {
 		r := rows[i]
 		right := w - 1 - r.depth*3
@@ -433,7 +503,15 @@ func flowPane(st style, m *model, w, h int) []string {
 		var line string
 		switch r.kind {
 		case "open":
-			head := st.dim("+- ") + st.ident(r.name) + "  " + r.cap
+			capText := r.cap
+			if i == paged {
+				capText = st.rev(capText) // what the arrows page
+			}
+			corner := "+- "
+			if i == m.fsel {
+				corner = ">- " // the pointer a step's bar has, for a terminal without colour
+			}
+			head := st.dim(corner) + st.ident(r.name) + "  " + capText
 			if r.guard != "" {
 				head += "  " + st.dim(r.guard)
 			}
@@ -442,6 +520,9 @@ func flowPane(st style, m *model, w, h int) []string {
 				fill = 1
 			}
 			line = left + head + " " + st.dim(strings.Repeat("-", fill)+"+")
+			if i == m.fsel {
+				line = st.rev(pad(stripSGR(line), right))
+			}
 		case "close":
 			fill := right - vis(left) - 1
 			if fill < 1 {
@@ -450,7 +531,7 @@ func flowPane(st style, m *model, w, h int) []string {
 			line = left + st.dim("+"+strings.Repeat("-", fill)+"^")
 		case "items":
 			cells := strings.Join(r.cells, "  ")
-			line = left + "   " + st.dim(trunc(cells, right-vis(left)-4))
+			line = left + "      " + st.dim(trunc(cells, right-vis(left)-7)) // under the generate's name, inside its frames only
 		default:
 			name := st.ident(pad(trunc(r.name, nameW-2), nameW))
 			if r.kind == "gen" {

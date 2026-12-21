@@ -205,19 +205,37 @@ func flowPicksAnIteration(t *testing.T, m *model) {
 		t.Errorf("cycle 8 review-cycle %q, want not run", f.cap)
 	}
 
+	for i := 0; i < 20; i++ {
+		if k := m.frows[m.fsel].kind; k != "step" && k != "gen" {
+			t.Fatalf("j rests on %+v, an edge with steps of its own", m.frows[m.fsel])
+		}
+		m.handle(context.Background(), key{r: 'j'})
+	}
+	at := func(id string) {
+		t.Helper()
+		if f := m.frows[m.fsel]; f.id != id {
+			t.Fatalf("the cursor is on %s, want %s", f.id, id)
+		}
+	}
 	m.fsel = flowRow(t, m, "step", "epic/cycles@8/implement")
-	m.handle(context.Background(), key{r: 'k'})
-	if m.fsel != edge {
-		t.Fatalf("k from implement landed on %+v, want the cycles edge", m.frows[m.fsel])
+	m.st = style{color: true}
+	frame := m.render(221, 51)
+	m.st = style{}
+	if !strings.Contains(frame.plain(), "<-/-> cycles") {
+		t.Errorf("on implement the footer does not name cycles:\n%s", frame.plain())
+	}
+	if raw := strings.Join(frame.rows, "\n"); !strings.Contains(raw, sgrSel+"@8 of 8, up to 45"+sgrReset) || strings.Contains(raw, sgrSel+"not run") {
+		t.Errorf("on implement the cycles caption, and only it, is reversed")
 	}
 	m.follow = true
 	m.handle(context.Background(), key{name: "left"})
 	if m.follow {
-		t.Errorf("picking an iteration left follow on")
+		t.Errorf("paging left follow on")
 	}
 	if f := m.frows[edge]; f.cap != "@7 of 8, up to 45" {
 		t.Errorf("left: cycles edge %q, want @7", f.cap)
 	}
+	at("epic/cycles@7/implement")
 	if f := m.frows[flowRow(t, m, "step", "epic/cycles@7/review-cycle@1/review")]; f.status != "ok" {
 		t.Errorf("cycle 7 review %q, want ok", f.status)
 	}
@@ -225,16 +243,16 @@ func flowPicksAnIteration(t *testing.T, m *model) {
 		t.Errorf("cycle 7 review-cycle %q, want @1 of 1", f.cap)
 	}
 	m.handle(context.Background(), key{r: 'j'})
-	m.handle(context.Background(), key{r: 'j'})
-	m.handle(context.Background(), key{r: 'j'})
-	if r := m.selectedRow(); r == nil || r.id != "epic/cycles@7/review-cycle@1/review" {
-		t.Fatalf("STEP does not follow the shown iteration: %+v", r)
+	at("epic/cycles@7/review-cycle@1/review")
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "cycles 7/45 > review-cycle 1/5 > review") || strings.Contains(frame, "<-/->") {
+		t.Errorf("on cycle 7's review: its crumb, and no arrows for a one-round loop:\n%s", frame)
 	}
-	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "cycles 7/45 > review-cycle 1/5 > review") {
-		t.Errorf("STEP crumb for cycle 7's review:\n%s", frame)
+	m.handle(context.Background(), key{name: "left"})
+	if f := m.frows[edge]; f.cap != "@7 of 8, up to 45" {
+		t.Errorf("left on review paged cycles: %q", f.cap)
 	}
 
-	m.fsel = edge
+	m.fsel = flowRow(t, m, "step", "epic/cycles@7/implement")
 	for i := 0; i < 10; i++ {
 		m.handle(context.Background(), key{name: "left"})
 	}
@@ -255,15 +273,19 @@ func flowPicksAnIteration(t *testing.T, m *model) {
 	if f := m.frows[inner]; f.cap != "@2 of 2, up to 5" {
 		t.Errorf("cycle 3 review-cycle %q, want @2 of 2", f.cap)
 	}
-	m.fsel = inner
+	m.fsel = flowRow(t, m, "step", "epic/cycles@3/review-cycle@2/review")
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "<-/-> review-cycle") {
+		t.Errorf("on a two-round review the footer does not name review-cycle:\n%s", frame)
+	}
 	m.handle(context.Background(), key{name: "left"})
 	if f := m.frows[inner]; f.cap != "@1 of 2, up to 5" {
-		t.Errorf("left on the nested edge: %q", f.cap)
+		t.Errorf("left on review: the nested edge %q", f.cap)
 	}
+	at("epic/cycles@3/review-cycle@1/review")
 	if f := m.frows[flowRow(t, m, "step", "epic/cycles@3/review-cycle@1/fix")]; f.status != "ok" {
 		t.Errorf("round 1's fix %q, want ok", f.status)
 	}
-	m.fsel = edge
+	m.fsel = flowRow(t, m, "step", "epic/cycles@3/implement")
 	m.handle(context.Background(), key{name: "right"})
 	m.handle(context.Background(), key{name: "left"})
 	if f := m.frows[flowRow(t, m, "open", "epic/cycles@3/review-cycle")]; f.cap != "@2 of 2, up to 5" {
@@ -282,6 +304,11 @@ func previewFlowSkipsEdges(t *testing.T, m *model) {
 	if f := m.frows[flowRow(t, m, "open", "epic/cycles")]; f.cap != "x45" {
 		t.Errorf("preview edge %q, want x45", f.cap)
 	}
+	m.st = style{color: true}
+	if raw := strings.Join(m.render(221, 51).rows, "\n"); strings.Contains(raw, sgrSel+"x45") {
+		t.Errorf("the preview reverses a caption it cannot page")
+	}
+	m.st = style{}
 	for i := 0; i < 12; i++ {
 		if k := m.frows[m.fsel].kind; k != "step" && k != "gen" {
 			t.Fatalf("preview cursor on %+v", m.frows[m.fsel])
@@ -523,5 +550,229 @@ func TestHookAttemptsAfterAResume(t *testing.T) {
 	}
 	if events == 0 {
 		t.Error("a second reading in one frame went back to the files")
+	}
+}
+
+// A loop whose body is only a loop: its until reads no body step, so it
+// repeats max times, and only its opening edge can page it.
+var roundsConfig = pullLoopConfig[:strings.Index(pullLoopConfig, "workflows:")] + `workflows:
+  epic:
+    params: {subject: {type: string, required: true}}
+    steps:
+      - id: rounds
+        loop:
+          max: 3
+          until: "false"
+          steps:
+            - id: review-cycle
+              loop:
+                max: 2
+                until: steps.review.verdict == "approved"
+                steps:
+                  - id: review
+                    use: rev
+                    with: {input: "${params.subject}"}
+`
+
+// Verifies 1d5d7c4db2fe (test_tui scenario 33, a loop with nothing of its own).
+func TestFlowStopsOnALoopWithNothingOfItsOwn(t *testing.T) {
+	store, cfgPath, release := journalStore(t, roundsConfig, nestedRun{id: "20260902-170000-000r0und", ended: true, ok: [][2]string{
+		{"rounds@1/review-cycle@1/review", "approved"},
+		{"rounds@2/review-cycle@1/review", "changes"},
+		{"rounds@2/review-cycle@2/review", "approved"},
+	}})
+	defer release()
+	m := nestedModel(t, store, cfgPath)
+	m.follow = false
+	m.openRun("20260902-170000-000r0und")
+	m.view = "flow"
+	m.rebuildRows()
+	rounds := flowRow(t, m, "open", "epic/rounds")
+	m.fsel = 0
+	var stops []string
+	for i := 0; i < 6; i++ {
+		stops = append(stops, m.frows[m.fsel].kind+":"+m.frows[m.fsel].name)
+		m.handle(context.Background(), key{r: 'j'})
+	}
+	if got := strings.Join(stops, " "); got != "open:rounds step:review step:review step:review step:review step:review" {
+		t.Errorf("stops %q: the rounds edge and review, never review-cycle's edge", got)
+	}
+	m.fsel = flowRow(t, m, "step", "epic/rounds@2/review-cycle@2/review")
+	m.handle(context.Background(), key{r: 'k'})
+	if m.fsel != rounds {
+		t.Fatalf("k from review: on %+v, want the rounds edge", m.frows[m.fsel])
+	}
+	m.st = style{color: true}
+	if raw := strings.Join(m.render(221, 51).rows, "\n"); !strings.Contains(raw, sgrSel+"  >- rounds  @2 of 2, up to 3") {
+		t.Errorf("the rounds edge under the cursor lacks the selection bar")
+	}
+	m.st = style{}
+	frame := m.render(221, 51).plain()
+	for _, want := range []string{">- rounds  @2 of 2, up to 3", "<-/-> rounds"} {
+		if !strings.Contains(frame, want) {
+			t.Errorf("on the rounds edge the frame lacks %q:\n%s", want, frame)
+		}
+	}
+	m.handle(context.Background(), key{name: "left"})
+	if f := m.frows[m.fsel]; f.kind != "open" || f.cap != "@1 of 2, up to 3" {
+		t.Errorf("left on the rounds edge: on %s %q, want the edge at @1", f.kind, f.cap)
+	}
+	if f := m.frows[flowRow(t, m, "open", "epic/rounds@1/review-cycle")]; f.cap != "@1 of 1, up to 2" {
+		t.Errorf("round 1's review-cycle %q", f.cap)
+	}
+	m.handle(context.Background(), key{name: "right"})
+	m.fsel = flowRow(t, m, "step", "epic/rounds@2/review-cycle@2/review")
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "<-/-> review-cycle") {
+		t.Errorf("on review the arrows do not page review-cycle:\n%s", frame)
+	}
+}
+
+// A generate inside a loop has an instance row in one round and none in
+// the other, so the rows below it move between iterations.
+var roundsGenConfig = pullLoopConfig[:strings.Index(pullLoopConfig, "workflows:")] + `  lst:
+    build: {packages: [git]}
+    run: {env: {FABER_AGENT_CLI: agent-cli}}
+    skill: act
+    model: agent-model
+    effort: low
+    inputs: {input: {type: string, required: true}}
+    output: {items: {type: object, required: true}}
+workflows:
+  one:
+    params: {input: {type: string, required: true}}
+    steps:
+      - id: work
+        use: rev
+        with: {input: "${params.input}"}
+  epic:
+    params: {subject: {type: string, required: true}}
+    steps:
+      - id: rounds
+        loop:
+          max: 2
+          until: "false"
+          steps:
+            - id: list
+              use: lst
+              with: {input: "${params.subject}"}
+            - id: tasks
+              generate:
+                source: "${steps.list.items}"
+                workflow: one
+                with: {input: "${item.id}"}
+            - id: report
+              use: rev
+              depends_on: [tasks]
+              with: {input: "${params.subject}"}
+`
+
+// Verifies 1d5d7c4db2fe (test_tui scenario 33): paging keeps the cursor on
+// the same step when the rows above it differ between the iterations.
+func TestFlowPagingKeepsTheStep(t *testing.T) {
+	store, cfgPath, release := journalStore(t, roundsGenConfig)
+	defer release()
+	cfg, viols, _ := config.Load(cfgPath)
+	config.Validate(cfg, viols)
+	ir, err := config.Desugar(cfg, "epic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	irHash, _ := config.HashIR(ir)
+	const id = "20260902-170000-0r0undgn"
+	j, err := store.Begin(failure.Header{RunID: id, ConfigPath: cfgPath, Workflow: "epic", Params: map[string]string{"subject": "s"}, IRHash: irHash, IRVersion: ir.IRVersion, Started: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := t0
+	ok := func(step, payload string) {
+		t.Helper()
+		j.AppendStart(failure.StartRecord{StepID: "epic/" + step, Attempt: 1, Started: at})
+		if err := j.AppendResult(failure.ResultRecord{StepID: "epic/" + step, InputHash: "h-" + step, Result: okRes(at, at.Add(time.Minute), payload)}); err != nil {
+			t.Fatal(err)
+		}
+		at = at.Add(2 * time.Minute)
+	}
+	ok("rounds@1/list", `{"items":{"items":[{"id":"A"}]}}`)
+	ok("rounds@1/tasks", `{"count":1,"ids":["A"]}`)
+	ok("rounds@1/tasks[A]/work", `{"verdict":"approved"}`)
+	ok("rounds@1/report", `{"verdict":"approved"}`)
+	ok("rounds@2/list", `{"items":{"items":[]}}`)
+	ok("rounds@2/tasks", `{"count":0,"ids":[]}`)
+	ok("rounds@2/report", `{"verdict":"approved"}`)
+	j.Close()
+	m := nestedModel(t, store, cfgPath)
+	m.follow = false
+	m.openRun(id)
+	m.view = "flow"
+	m.rebuildRows()
+	m.fsel = flowRow(t, m, "step", "epic/rounds@2/report")
+	m.handle(context.Background(), key{name: "left"})
+	if f := m.frows[m.fsel]; f.id != "epic/rounds@1/report" {
+		t.Fatalf("left from round 2's report: on %s, want round 1's report\n%s", f.id, flowText(m.frows))
+	}
+	flowRow(t, m, "items", "epic/rounds@1/tasks")
+	m.fsel = flowRow(t, m, "gen", "epic/rounds@1/tasks")
+	for _, l := range strings.Split(m.render(221, 51).plain(), "\n") {
+		if pane, _, _ := strings.Cut(l, " | "); strings.Contains(pane, "[A ") && strings.Count(pane, "|") != 2 {
+			t.Errorf("cells inside one frame draw %d bars, want its two: %q", strings.Count(pane, "|"), pane)
+		}
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	if frame := m.render(221, 51).plain(); !strings.Contains(frame, "FLOW   epic > rounds 1/2 > tasks   ") {
+		t.Errorf("the path does not name the round of the generate:\n%s", frame)
+	}
+	m.handle(context.Background(), key{name: "esc"})
+	m.fsel = flowRow(t, m, "step", "epic/rounds@1/report")
+	m.handle(context.Background(), key{name: "right"})
+	if f := m.frows[m.fsel]; f.id != "epic/rounds@2/report" {
+		t.Errorf("right from round 1's report: on %s %s, want round 2's report\n%s", f.kind, f.id, flowText(m.frows))
+	}
+	// round 2's generate listed nothing: nothing to open, and no key for it
+	m.fsel = flowRow(t, m, "gen", "epic/rounds@2/tasks")
+	if frame := m.render(221, 51).plain(); strings.Contains(frame, "enter open") {
+		t.Errorf("the footer offers enter on a generate with no items:\n%s", frame)
+	}
+	m.handle(context.Background(), key{name: "enter"})
+	if len(m.rdrill) != 0 {
+		t.Errorf("enter opened a generate with no items")
+	}
+}
+
+// Verifies 1d5d7c4db2fe: where the cursor stops and which frame it pages,
+// over rows shaped as the flow draws them.
+func TestFlowFrames(t *testing.T) {
+	rows := func(kinds ...string) []frow {
+		var out []frow
+		for _, k := range kinds {
+			out = append(out, frow{kind: k})
+		}
+		return out
+	}
+	text := func(rs []frow) string {
+		var g []string
+		for _, r := range rs {
+			g = append(g, fmt.Sprintf("%s:%d:%v", r.kind, r.frame, r.stop))
+		}
+		return strings.Join(g, " ")
+	}
+	for _, c := range []struct {
+		kinds   []string
+		preview bool
+		want    string
+	}{
+		// a step after a nested loop and after a loop belongs to the frame around it
+		{[]string{"open", "open", "step", "close", "step", "close", "step"}, false,
+			"open:0:false open:1:false step:1:true close:0:false step:0:true close:-1:false step:-1:true"},
+		// a loop holding only a generate is paged from the generate
+		{[]string{"open", "gen", "items", "close"}, false, "open:0:false gen:0:true items:0:false close:-1:false"},
+		// a loop holding only a loop is paged from its edge, the inner one from its step
+		{[]string{"open", "open", "step", "close", "close"}, false, "open:0:true open:1:false step:1:true close:0:false close:-1:false"},
+		{[]string{"open", "open", "step", "close", "close"}, true, "open:0:false open:1:false step:1:true close:0:false close:-1:false"},
+		// a sub-workflow is no frame: its body pages the loop around it
+		{[]string{"open", "sub", "step", "close"}, false, "open:0:false sub:0:false step:0:true close:-1:false"},
+	} {
+		if got := text(framed(rows(c.kinds...), c.preview)); got != c.want {
+			t.Errorf("%v preview %v:\n got %s\nwant %s", c.kinds, c.preview, got, c.want)
+		}
 	}
 }

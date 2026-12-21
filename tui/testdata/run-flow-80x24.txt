@@ -20,5 +20,5 @@ FLOW                                     | STEP
                                          |
                                          |
                                          |
-j/k move <-/-> iteration tab panes n problem h history c briefing p pause
+j/k move <-/-> review-cycle tab panes n problem h history c briefing p pause
 R resume   t/w/l views   f follow   q back
